@@ -1,0 +1,6 @@
+# Ejecutables y binarios
+*.exe
+*.o
+*.obj
+*.out
+pruebas/output/

@@ -1,0 +1,716 @@
+/***********************************************************************
+ * Module:  Pruebas.cpp
+ * Author:  Usuario
+ * Purpose: Pruebas unitarias del proyecto (sin librerias externas)
+ ***********************************************************************/
+
+// COMO COMPILAR Y EJECUTAR (desde la carpeta principal del proyecto, la que tiene Sistema.cpp):
+//    g++ -std=c++17 -I. pruebas/Pruebas.cpp Sistema.cpp Utilidades.cpp -o pruebas/pruebas
+//    pruebas/pruebas            (en Windows: pruebas\pruebas.exe)
+//
+// Este archivo esta en la carpeta "pruebas" porque tiene su propio main(): asi no se
+// mezcla con main.cpp al compilar el programa. No se incluyen main.cpp ni Menu.cpp:
+// las pruebas llaman directamente a las clases, sin teclado ni menus.
+// El programa termina con codigo 0 si todas las pruebas pasan y con 1 si alguna falla.
+
+#include <cstdio>
+#include <fstream>
+#include <iostream>
+#include <string>
+#include "Entidades.h"
+#include "ListaDoble.h"
+#include "Sistema.h"
+#include "Utilidades.h"
+
+using namespace Utilidades;
+
+// ---------------------------------------------------------------------
+// Mini sistema de pruebas: cuenta las verificaciones y muestra las que fallan.
+// ---------------------------------------------------------------------
+namespace {
+
+int total = 0;                  // verificaciones realizadas
+int fallidas = 0;               // verificaciones que fallaron
+int fallidasAlIniciar = 0;      // fallidas al empezar la seccion actual
+
+// Empieza una seccion de pruebas (por ejemplo "ListaDoble").
+void seccion(const std::string& nombre) {
+   fallidasAlIniciar = fallidas;
+   std::cout << "\n== " << nombre << "\n";
+}
+
+// Cierra la seccion: dice si todas sus verificaciones pasaron.
+void cerrarSeccion() {
+   if (fallidas == fallidasAlIniciar) std::cout << "   [OK] todas las verificaciones pasaron\n";
+}
+
+// Verifica que la condicion sea verdadera.
+void verificar(bool condicion, const std::string& descripcion) {
+   ++total;
+   if (!condicion) {
+      ++fallidas;
+      std::cout << "   [FALLO] " << descripcion << "\n";
+   }
+}
+
+// Verifica que dos enteros sean iguales.
+void verificarIgual(int esperado, int obtenido, const std::string& descripcion) {
+   ++total;
+   if (esperado != obtenido) {
+      ++fallidas;
+      std::cout << "   [FALLO] " << descripcion << " (esperado " << esperado << ", obtenido " << obtenido << ")\n";
+   }
+}
+
+// Verifica que dos textos sean iguales.
+void verificarIgual(const std::string& esperado, const std::string& obtenido, const std::string& descripcion) {
+   ++total;
+   if (esperado != obtenido) {
+      ++fallidas;
+      std::cout << "   [FALLO] " << descripcion << " (esperado \"" << esperado << "\", obtenido \"" << obtenido << "\")\n";
+   }
+}
+
+// true si el texto contiene el fragmento (sirve para revisar mensajes de error).
+bool contiene(const std::string& texto, const std::string& fragmento) {
+   return texto.find(fragmento) != std::string::npos;
+}
+
+// Cedulas validas usadas en las pruebas.
+const std::string CARLOS = "1710034065";
+const std::string ANA = "0912345675";
+const std::string ETHAM = "1005084395";
+
+// Archivo temporal que usan las pruebas de guardar/cargar.
+const std::string ARCHIVO = "pruebas_tmp.txt";
+
+// Carga en el sistema los mismos datos del ejemplo del programa:
+// Carlos dicta 14872 (Lunes franja 1) y 16210 (Lunes franja 2); Ana dicta 15033 (Lunes franja 1).
+void cargarBase(Sistema& s) {
+   s.registrarDocente(CARLOS, "Carlos", "Mendoza");
+   s.registrarDocente(ANA, "Ana", "Paredes");
+   s.crearCurso("14872", "Estructura de Datos");
+   s.crearCurso("16210", "Redes de Datos");
+   s.crearCurso("15033", "Programacion Avanzada");
+   s.asignarDocente("14872", CARLOS);
+   s.asignarDocente("16210", CARLOS);
+   s.asignarDocente("15033", ANA);
+   s.agregarHorario("14872", 1, 1);
+   s.agregarHorario("16210", 1, 2);
+   s.agregarHorario("15033", 1, 1);
+}
+
+// Escribe un texto en un archivo (para probar la carga de archivos).
+void escribirArchivo(const std::string& ruta, const std::string& contenido) {
+   std::ofstream salida(ruta.c_str());
+   salida << contenido;
+}
+
+// Clase de prueba que cuenta cuantas instancias estan vivas: sirve para comprobar
+// que la lista libera la memoria de sus datos.
+class Dato {
+public:
+   static int vivos;
+   int valor;
+   explicit Dato(int v) : valor(v) { ++vivos; }
+   ~Dato() { --vivos; }
+};
+int Dato::vivos = 0;
+
+// Devuelve los valores de la lista adelante, por ejemplo "1 2 3 ".
+std::string recorridoAdelante(const ListaDoble<Dato>& lista) {
+   std::string texto;
+   for (Nodo<Dato>* n = lista.getCabeza(); n != nullptr; n = n->siguiente)
+      texto += std::to_string(n->dato->valor) + " ";
+   return texto;
+}
+
+// Devuelve los valores de la lista hacia atras, por ejemplo "3 2 1 ".
+std::string recorridoAtras(const ListaDoble<Dato>& lista) {
+   std::string texto;
+   for (Nodo<Dato>* n = lista.getCola(); n != nullptr; n = n->anterior)
+      texto += std::to_string(n->dato->valor) + " ";
+   return texto;
+}
+
+}  // namespace
+
+// =====================================================================
+// 1. ListaDoble
+// =====================================================================
+void pruebasListaDoble() {
+   seccion("ListaDoble");
+
+   {
+      ListaDoble<Dato> lista;
+      verificar(lista.estaVacia(), "una lista nueva esta vacia");
+      verificarIgual(0, static_cast<int>(lista.obtenerTamanio()), "tamanio inicial 0");
+      verificar(lista.getCabeza() == nullptr && lista.getCola() == nullptr, "cabeza y cola nulas al inicio");
+
+      lista.insertarFinal(new Dato(1));
+      lista.insertarFinal(new Dato(2));
+      lista.insertarFinal(new Dato(3));
+      verificarIgual(3, static_cast<int>(lista.obtenerTamanio()), "tamanio 3 tras insertar 3");
+      verificarIgual("1 2 3 ", recorridoAdelante(lista), "recorrido hacia adelante");
+      verificarIgual("3 2 1 ", recorridoAtras(lista), "recorrido hacia atras");
+      verificarIgual(3, Dato::vivos, "hay 3 datos vivos en memoria");
+
+      // Eliminar el nodo del medio.
+      lista.eliminar(lista.getCabeza()->siguiente);
+      verificarIgual("1 3 ", recorridoAdelante(lista), "eliminar el del medio (adelante)");
+      verificarIgual("3 1 ", recorridoAtras(lista), "eliminar el del medio (atras)");
+      verificarIgual(2, Dato::vivos, "al eliminar se libera el dato");
+
+      // Eliminar la cabeza.
+      lista.eliminar(lista.getCabeza());
+      verificarIgual("3 ", recorridoAdelante(lista), "eliminar la cabeza");
+      verificar(lista.getCabeza() == lista.getCola(), "con un solo nodo cabeza == cola");
+
+      // Insertar de nuevo y eliminar la cola.
+      lista.insertarFinal(new Dato(4));
+      lista.eliminar(lista.getCola());
+      verificarIgual("3 ", recorridoAdelante(lista), "eliminar la cola");
+      verificarIgual("3 ", recorridoAtras(lista), "la cola se actualizo bien");
+
+      // Eliminar el unico nodo: la lista queda vacia y se puede volver a usar.
+      lista.eliminar(lista.getCabeza());
+      verificar(lista.estaVacia(), "eliminar el unico nodo deja la lista vacia");
+      verificar(lista.getCabeza() == nullptr && lista.getCola() == nullptr, "cabeza y cola nulas al quedar vacia");
+      lista.insertarFinal(new Dato(9));
+      verificarIgual("9 ", recorridoAdelante(lista), "se puede insertar despues de vaciarla");
+
+      lista.eliminar(nullptr);     // no debe fallar
+      verificarIgual(1, static_cast<int>(lista.obtenerTamanio()), "eliminar(nullptr) no cambia nada");
+
+      lista.insertarFinal(new Dato(10));
+      lista.vaciar();
+      verificar(lista.estaVacia(), "vaciar deja la lista vacia");
+      verificarIgual(0, Dato::vivos, "vaciar libera todos los datos");
+   }
+
+   {
+      // Al destruirse la lista (salir del bloque) tambien se libera la memoria.
+      ListaDoble<Dato> lista;
+      lista.insertarFinal(new Dato(1));
+      lista.insertarFinal(new Dato(2));
+      verificarIgual(2, Dato::vivos, "dos datos vivos dentro del bloque");
+   }
+   verificarIgual(0, Dato::vivos, "el destructor de la lista libera los datos");
+
+   cerrarSeccion();
+}
+
+// =====================================================================
+// 2. Utilidades: horario y formato
+// =====================================================================
+void pruebasUtilidadesHorario() {
+   seccion("Utilidades: horario y formato");
+
+   verificarIgual("05", dosDigitos(5), "dosDigitos(5)");
+   verificarIgual("12", dosDigitos(12), "dosDigitos(12)");
+   verificarIgual("07:05", formatoHora(425), "formatoHora(425)");
+   verificarIgual("00:00", formatoHora(0), "formatoHora(0)");
+   verificarIgual("23:59", formatoHora(1439), "formatoHora(1439)");
+   verificarIgual("07:00-09:00", textoFranja(1), "textoFranja(1)");
+   verificarIgual("19:00-21:00", textoFranja(7), "textoFranja(7)");
+   verificarIgual("Domingo", nombreDia(0), "nombreDia(0)");
+   verificarIgual("Lunes", nombreDia(1), "nombreDia(1)");
+   verificarIgual("Sabado", nombreDia(6), "nombreDia(6)");
+   verificarIgual("Dia invalido", nombreDia(9), "nombreDia(9)");
+
+   verificarIgual(0, franjaDeMinuto(419), "06:59 no tiene franja");
+   verificarIgual(1, franjaDeMinuto(420), "07:00 es franja 1");
+   verificarIgual(1, franjaDeMinuto(539), "08:59 es franja 1");
+   verificarIgual(2, franjaDeMinuto(540), "09:00 es franja 2");
+   verificarIgual(7, franjaDeMinuto(1259), "20:59 es franja 7");
+   verificarIgual(0, franjaDeMinuto(1260), "21:00 ya no hay clases");
+
+   verificarIgual(420, inicioFranja(1), "inicio de la franja 1");
+   verificarIgual(540, finFranja(1), "fin de la franja 1");
+   verificarIgual(430, limitePuntual(1), "limite puntual franja 1 = 07:10");
+   verificarIgual(530, inicioSalida(1), "inicio de salida franja 1 = 08:50");
+   verificar(franjaValida(1) && franjaValida(7), "franjas 1 y 7 son validas");
+   verificar(!franjaValida(0) && !franjaValida(8), "franjas 0 y 8 no son validas");
+   verificar(franjaContiene(1, 420) && franjaContiene(1, 539), "franja 1 contiene 07:00 y 08:59");
+   verificar(!franjaContiene(1, 540), "franja 1 no contiene 09:00");
+
+   verificarIgual("PUNTUAL", RegistroAsistencia::estadoTexto(1, 425), "07:05 es PUNTUAL");
+   verificarIgual("PUNTUAL", RegistroAsistencia::estadoTexto(1, 430), "07:10 todavia es PUNTUAL");
+   verificarIgual("ATRASO", RegistroAsistencia::estadoTexto(1, 431), "07:11 es ATRASO");
+   verificarIgual("AUSENTE", RegistroAsistencia::estadoTexto(1, -1), "sin ingreso es AUSENTE");
+
+   cerrarSeccion();
+}
+
+// =====================================================================
+// 3. Utilidades: validaciones de cedula, NRC y texto
+// =====================================================================
+void pruebasValidaciones() {
+   seccion("Utilidades: cedula, NRC y texto");
+
+   // --- Cedula ---
+   verificar(motivoCedulaInvalida(CARLOS).empty(), "cedula valida 1710034065");
+   verificar(motivoCedulaInvalida(ANA).empty(), "cedula valida 0912345675");
+   verificar(motivoCedulaInvalida(ETHAM).empty(), "cedula valida 1005084395");
+   verificar(contiene(motivoCedulaInvalida(""), "No ingreso nada"), "cedula vacia");
+   verificar(contiene(motivoCedulaInvalida("17100abc65"), "solo debe tener numeros"), "cedula con letras");
+   verificar(contiene(motivoCedulaInvalida("1710 34065"), "solo debe tener numeros"), "cedula con espacio");
+   verificar(contiene(motivoCedulaInvalida("-171003406"), "solo debe tener numeros"), "cedula con simbolo");
+   verificar(contiene(motivoCedulaInvalida("12345"), "exactamente 10 digitos"), "cedula corta");
+   verificar(contiene(motivoCedulaInvalida("17100340650"), "exactamente 10 digitos"), "cedula larga");
+   verificar(contiene(motivoCedulaInvalida("9910034065"), "provincia"), "provincia 99 invalida");
+   verificar(contiene(motivoCedulaInvalida("0010034065"), "provincia"), "provincia 00 invalida");
+   verificar(contiene(motivoCedulaInvalida("1760034065"), "tercer digito"), "tercer digito 6 invalido");
+   verificar(contiene(motivoCedulaInvalida("1710034068"), "no es valida"), "digito verificador incorrecto");
+   verificar(contiene(motivoCedulaInvalida("1710034068"), "deberia ser 5"), "el mensaje indica el digito esperado");
+
+   // --- NRC ---
+   verificar(motivoNrcInvalido("14872").empty(), "NRC valido de 5 digitos");
+   verificar(motivoNrcInvalido("1234").empty(), "NRC valido de 4 digitos");
+   verificar(motivoNrcInvalido("123456").empty(), "NRC valido de 6 digitos");
+   verificar(contiene(motivoNrcInvalido(""), "No ingreso nada"), "NRC vacio");
+   verificar(contiene(motivoNrcInvalido("12a45"), "solo debe tener numeros"), "NRC con letra");
+   verificar(contiene(motivoNrcInvalido("123"), "entre 4 y 6 digitos"), "NRC muy corto");
+   verificar(contiene(motivoNrcInvalido("1234567"), "entre 4 y 6 digitos"), "NRC muy largo");
+
+   // --- Texto (nombres, apellidos, materia) ---
+   verificar(motivoTextoInvalido("Carlos", "Nombres", 40, "Carlos").empty(), "nombre simple valido");
+   verificar(motivoTextoInvalido("Estructura de Datos", "Materia", 50, "x").empty(), "texto con espacios simples valido");
+   verificar(contiene(motivoTextoInvalido("", "Nombres", 40, "Carlos"), "no puede estar vacio"), "texto vacio");
+   verificar(contiene(motivoTextoInvalido("Jo5e", "Nombres", 40, "Carlos"), "no puede contener numeros"), "texto con numero");
+   verificar(contiene(motivoTextoInvalido("Jo5e", "Nombres", 40, "Carlos"), "'5'"), "el mensaje indica el caracter '5'");
+   verificar(contiene(motivoTextoInvalido("Jose@", "Nombres", 40, "Carlos"), "simbolos"), "texto con simbolo");
+   verificar(contiene(motivoTextoInvalido("Jose|Luis", "Nombres", 40, "Carlos"), "simbolos"), "el caracter | se rechaza");
+   verificar(contiene(motivoTextoInvalido("Jose  Luis", "Nombres", 40, "Carlos"), "dos espacios seguidos"), "dos espacios seguidos");
+   verificar(contiene(motivoTextoInvalido(" Jose", "Nombres", 40, "Carlos"), "empezar ni terminar"), "espacio al inicio");
+   verificar(contiene(motivoTextoInvalido("Jose ", "Nombres", 40, "Carlos"), "empezar ni terminar"), "espacio al final");
+   verificar(contiene(motivoTextoInvalido("Jos\xC3\xA9", "Nombres", 40, "Carlos"), "tildes"), "tilde rechazada");
+   verificar(contiene(motivoTextoInvalido("Pe\xC3\xB1" "a", "Apellidos", 40, "Mendoza"), "enie"), "enie rechazada");
+   verificar(contiene(motivoTextoInvalido(std::string(41, 'a'), "Nombres", 40, "Carlos"), "mas de 40"), "texto demasiado largo");
+   verificar(contiene(motivoTextoInvalido("Jo5e", "Apellidos", 40, "Mendoza"), "Apellidos"), "el mensaje nombra el campo");
+   verificar(contiene(motivoTextoInvalido("Jo5e", "Apellidos", 40, "Mendoza"), "Mendoza"), "el mensaje incluye el ejemplo");
+
+   // --- Funciones basicas ---
+   verificar(soloNumeros("12345"), "soloNumeros con digitos");
+   verificar(!soloNumeros("12a45"), "soloNumeros con letra");
+   verificar(!soloNumeros(""), "soloNumeros con vacio");
+   verificarIgual("hola", limpiar("   hola \t\r\n"), "limpiar quita espacios de los extremos");
+   verificarIgual("", limpiar("    "), "limpiar solo espacios");
+   verificarIgual("a b", limpiar(" a b "), "limpiar conserva el espacio del medio");
+
+   cerrarSeccion();
+}
+
+// =====================================================================
+// 4. Utilidades: hora y fecha
+// =====================================================================
+void pruebasHoraYFecha() {
+   seccion("Utilidades: hora y fecha");
+
+   // --- Hora ---
+   verificar(motivoHoraInvalida("07:05").empty(), "hora 07:05 valida");
+   verificar(motivoHoraInvalida("00:00").empty(), "hora 00:00 valida");
+   verificar(motivoHoraInvalida("23:59").empty(), "hora 23:59 valida");
+   verificar(contiene(motivoHoraInvalida(""), "No ingreso nada"), "hora vacia");
+   verificar(contiene(motivoHoraInvalida("7:5"), "Formato incorrecto"), "hora 7:5 sin ceros");
+   verificar(contiene(motivoHoraInvalida("0705"), "Formato incorrecto"), "hora sin dos puntos");
+   verificar(contiene(motivoHoraInvalida("ab:cd"), "solo debe tener numeros"), "hora con letras");
+   verificar(contiene(motivoHoraInvalida("25:00"), "Las horas deben"), "hora 25:00");
+   verificar(contiene(motivoHoraInvalida("07:75"), "Los minutos deben"), "minutos 75");
+   verificarIgual(425, horaAMinutos("07:05"), "07:05 -> 425");
+   verificarIgual(0, horaAMinutos("00:00"), "00:00 -> 0");
+   verificarIgual(1439, horaAMinutos("23:59"), "23:59 -> 1439");
+
+   // --- Fecha ---
+   verificar(motivoFechaInvalida("05/11/2026").empty(), "fecha 05/11/2026 valida");
+   verificar(motivoFechaInvalida("29/02/2024").empty(), "29/02/2024 existe (anio bisiesto)");
+   verificar(contiene(motivoFechaInvalida(""), "No ingreso nada"), "fecha vacia");
+   verificar(contiene(motivoFechaInvalida("2026-11-05"), "Formato incorrecto"), "fecha con guiones");
+   verificar(contiene(motivoFechaInvalida("5/11/2026"), "Formato incorrecto"), "fecha sin cero");
+   verificar(contiene(motivoFechaInvalida("ab/11/2026"), "solo debe tener numeros"), "fecha con letras");
+   verificar(contiene(motivoFechaInvalida("01/13/2026"), "El mes debe"), "mes 13");
+   verificar(contiene(motivoFechaInvalida("01/00/2026"), "El mes debe"), "mes 00");
+   verificar(contiene(motivoFechaInvalida("01/01/1999"), "El anio debe"), "anio 1999 fuera de rango");
+   verificar(contiene(motivoFechaInvalida("01/01/2101"), "El anio debe"), "anio 2101 fuera de rango");
+   verificar(contiene(motivoFechaInvalida("29/02/2026"), "solo tiene 28"), "29/02/2026 no existe");
+   verificar(contiene(motivoFechaInvalida("31/04/2026"), "solo tiene 30"), "31/04 no existe");
+   verificar(contiene(motivoFechaInvalida("32/01/2026"), "solo tiene 31"), "dia 32");
+   verificar(contiene(motivoFechaInvalida("00/01/2026"), "solo tiene 31"), "dia 00");
+   verificar(validarFecha("05/11/2026"), "validarFecha true");
+   verificar(!validarFecha("31/02/2026"), "validarFecha false");
+
+   // --- Dia de la semana (0 = domingo ... 6 = sabado) ---
+   verificarIgual(4, diaDeLaSemana("05/11/2026"), "05/11/2026 es jueves");
+   verificarIgual(1, diaDeLaSemana("02/11/2026"), "02/11/2026 es lunes");
+   verificarIgual(0, diaDeLaSemana("08/11/2026"), "08/11/2026 es domingo");
+   verificarIgual(6, diaDeLaSemana("01/01/2000"), "01/01/2000 fue sabado");
+   verificarIgual(4, diaDeLaSemana("29/02/2024"), "29/02/2024 fue jueves");
+
+   cerrarSeccion();
+}
+
+// =====================================================================
+// 5. Entidades
+// =====================================================================
+void pruebasEntidades() {
+   seccion("Entidades (Docente, Curso, RegistroAsistencia)");
+
+   Docente docente(CARLOS, "Carlos", "Mendoza");
+   verificarIgual(CARLOS, docente.getCedula(), "cedula del docente");
+   verificarIgual("Carlos Mendoza", docente.nombreCompleto(), "nombre completo");
+
+   Curso curso("14872", "Estructura de Datos");
+   verificar(!curso.tieneDocente(), "un curso nuevo no tiene docente");
+   curso.asignarDocente(CARLOS);
+   verificar(curso.tieneDocente(), "despues de asignar tiene docente");
+   curso.asignarDocente("");
+   verificar(!curso.tieneDocente(), "asignar cadena vacia quita el docente");
+
+   verificar(!curso.tieneHorario(1, 1), "curso nuevo sin horarios");
+   curso.agregarHorario(1, 1);
+   curso.agregarHorario(3, 5);
+   verificar(curso.tieneHorario(1, 1), "tiene Lunes franja 1");
+   verificar(curso.tieneHorario(3, 5), "tiene Miercoles franja 5");
+   verificar(!curso.tieneHorario(1, 2), "no tiene Lunes franja 2");
+   verificar(!curso.tieneHorario(2, 1), "no tiene Martes franja 1");
+   verificarIgual(2, static_cast<int>(curso.getHorarios().obtenerTamanio()), "dos horarios guardados");
+
+   RegistroAsistencia registro("02/11/2026", "14872", CARLOS, 1, 425, -1);
+   verificar(registro.tieneIngreso(), "el registro tiene ingreso");
+   verificar(!registro.tieneSalida(), "todavia no tiene salida");
+   verificarIgual("PUNTUAL", registro.getEstado(), "estado PUNTUAL");
+   registro.registrarSalida(535);
+   verificar(registro.tieneSalida(), "ahora tiene salida");
+   verificarIgual(535, registro.getHoraSalida(), "hora de salida guardada");
+
+   RegistroAsistencia atrasado("02/11/2026", "14872", CARLOS, 1, 440, -1);
+   verificarIgual("ATRASO", atrasado.getEstado(), "07:20 es ATRASO");
+
+   cerrarSeccion();
+}
+
+// =====================================================================
+// 6. Sistema: docentes y cursos (insertar / buscar)
+// =====================================================================
+void pruebasSistemaDocentesYCursos() {
+   seccion("Sistema: insertar y buscar docentes y cursos");
+
+   Sistema s(ARCHIVO);
+
+   // --- Docentes ---
+   verificar(s.registrarDocente(CARLOS, "Carlos", "Mendoza"), "registrar docente valido");
+   verificarIgual(1, static_cast<int>(s.getDocentes().obtenerTamanio()), "hay 1 docente");
+   verificar(!s.registrarDocente(CARLOS, "Otro", "Nombre"), "no se repite la cedula");
+   verificar(contiene(s.getMensaje(), "Ya existe"), "mensaje de cedula repetida");
+   verificar(!s.registrarDocente("123", "Ana", "Paredes"), "cedula invalida rechazada");
+   verificar(contiene(s.getMensaje(), "exactamente 10 digitos"), "mensaje de cedula invalida");
+   verificar(!s.registrarDocente(ANA, "An4", "Paredes"), "nombre con numero rechazado");
+   verificar(contiene(s.getMensaje(), "Nombres"), "el mensaje nombra el campo Nombres");
+   verificar(!s.registrarDocente(ANA, "Ana", ""), "apellido vacio rechazado");
+   verificar(contiene(s.getMensaje(), "Apellidos"), "el mensaje nombra el campo Apellidos");
+   verificarIgual(1, static_cast<int>(s.getDocentes().obtenerTamanio()), "los rechazados no se guardaron");
+
+   verificar(s.obtenerDocente(CARLOS) != nullptr, "buscar docente existente");
+   verificar(s.obtenerDocente(ANA) == nullptr, "buscar docente inexistente da nullptr");
+   verificarIgual("Carlos Mendoza", s.obtenerDocente(CARLOS)->nombreCompleto(), "datos del docente encontrado");
+
+   // --- Cursos ---
+   verificar(s.crearCurso("14872", "Estructura de Datos"), "crear curso valido");
+   verificar(!s.crearCurso("14872", "Otra Materia"), "no se repite el NRC");
+   verificar(contiene(s.getMensaje(), "Ya existe"), "mensaje de NRC repetido");
+   verificar(!s.crearCurso("12", "Redes"), "NRC invalido rechazado");
+   verificar(!s.crearCurso("20001", "Redes5"), "materia con numero rechazada");
+   verificar(contiene(s.getMensaje(), "Materia"), "el mensaje nombra el campo Materia");
+   verificarIgual(1, static_cast<int>(s.getCursos().obtenerTamanio()), "hay 1 curso");
+   verificar(s.obtenerCurso("14872") != nullptr, "buscar curso existente");
+   verificar(s.obtenerCurso("99999") == nullptr, "buscar curso inexistente da nullptr");
+   verificar(!s.obtenerCurso("14872")->tieneDocente(), "curso nuevo sin docente");
+
+   cerrarSeccion();
+}
+
+// =====================================================================
+// 7. Sistema: asignar docente, horarios y cruces
+// =====================================================================
+void pruebasSistemaHorarios() {
+   seccion("Sistema: asignar docente, horarios y cruces");
+
+   Sistema s(ARCHIVO);
+   s.registrarDocente(CARLOS, "Carlos", "Mendoza");
+   s.registrarDocente(ANA, "Ana", "Paredes");
+   s.crearCurso("14872", "Estructura de Datos");
+   s.crearCurso("16210", "Redes de Datos");
+
+   // --- Asignar docente ---
+   verificar(s.asignarDocente("14872", CARLOS), "asignar docente a un curso");
+   verificarIgual(CARLOS, s.obtenerCurso("14872")->getCedulaDocente(), "el curso guarda la cedula");
+   verificar(!s.asignarDocente("99999", CARLOS), "asignar a un NRC inexistente");
+   verificar(contiene(s.getMensaje(), "No existe un curso"), "mensaje de NRC inexistente");
+   verificar(!s.asignarDocente("14872", ETHAM), "asignar un docente inexistente");
+   verificar(contiene(s.getMensaje(), "No existe un docente"), "mensaje de docente inexistente");
+   verificar(!s.asignarDocente("14872", CARLOS), "asignar el mismo docente otra vez");
+   verificar(contiene(s.getMensaje(), "ya esta asignado"), "mensaje de docente repetido");
+
+   // --- Agregar horario ---
+   verificar(s.agregarHorario("14872", 1, 1), "agregar Lunes franja 1");
+   verificar(!s.agregarHorario("14872", 1, 1), "no se repite el mismo horario");
+   verificar(contiene(s.getMensaje(), "ya tiene asignado"), "mensaje de horario repetido");
+   verificar(!s.agregarHorario("14872", 0, 1), "dia 0 invalido");
+   verificar(contiene(s.getMensaje(), "entre 1 (Lunes) y 6 (Sabado)"), "mensaje de dia invalido");
+   verificar(!s.agregarHorario("14872", 7, 1), "dia 7 invalido");
+   verificar(!s.agregarHorario("14872", 1, 0), "franja 0 invalida");
+   verificar(contiene(s.getMensaje(), "entre 1 y 7"), "mensaje de franja invalida");
+   verificar(!s.agregarHorario("14872", 1, 8), "franja 8 invalida");
+   verificar(!s.agregarHorario("99999", 1, 1), "horario a un NRC inexistente");
+   verificarIgual(1, static_cast<int>(s.obtenerCurso("14872")->getHorarios().obtenerTamanio()), "solo 1 horario guardado");
+
+   // --- Cruces de horario del mismo docente ---
+   s.asignarDocente("16210", CARLOS);
+   verificar(!s.agregarHorario("16210", 1, 1), "cruce: Carlos ya dicta 14872 el Lunes franja 1");
+   verificar(contiene(s.getMensaje(), "Cruce de horarios"), "mensaje de cruce");
+   verificar(contiene(s.getMensaje(), "14872"), "el mensaje indica el NRC que choca");
+   verificar(s.agregarHorario("16210", 1, 2), "sin cruce: Lunes franja 2");
+   verificar(s.agregarHorario("16210", 2, 1), "sin cruce: otro dia");
+
+   // Cruce al asignar: el curso ya tiene horario y se le asigna un docente ocupado.
+   s.crearCurso("15033", "Programacion Avanzada");
+   s.agregarHorario("15033", 1, 1);                       // sin docente: no hay cruce posible
+   verificar(!s.asignarDocente("15033", CARLOS), "cruce al asignar: Carlos ya tiene Lunes franja 1");
+   verificar(contiene(s.getMensaje(), "Cruce de horarios"), "mensaje de cruce al asignar");
+   verificar(!s.obtenerCurso("15033")->tieneDocente(), "no se asigno por el cruce");
+   verificar(s.asignarDocente("15033", ANA), "otro docente libre si puede");
+
+   cerrarSeccion();
+}
+
+// =====================================================================
+// 8. Sistema: ingreso y salida
+// =====================================================================
+void pruebasSistemaAsistencia() {
+   seccion("Sistema: registrar ingreso y salida");
+
+   Sistema s(ARCHIVO);
+   cargarBase(s);
+   const std::string lunes = "02/11/2026";
+
+   // --- Ingreso ---
+   verificar(s.registrarIngreso(CARLOS, 1, 425, lunes), "ingreso puntual a las 07:05");
+   verificar(contiene(s.getMensaje(), "PUNTUAL"), "estado PUNTUAL en el mensaje");
+   verificarIgual(1, static_cast<int>(s.getRegistros().obtenerTamanio()), "se guardo 1 registro");
+   verificar(!s.registrarIngreso(CARLOS, 1, 428, lunes), "no se puede ingresar dos veces");
+   verificar(contiene(s.getMensaje(), "Ya registro su ingreso"), "mensaje de ingreso repetido");
+
+   verificar(s.registrarIngreso(ANA, 1, 435, lunes), "ingreso con atraso a las 07:15");
+   verificar(contiene(s.getMensaje(), "ATRASO"), "estado ATRASO en el mensaje");
+
+   verificar(!s.registrarIngreso(CARLOS, 0, 425, lunes), "domingo: no tiene clase");
+   verificar(contiene(s.getMensaje(), "No tiene clase asignada"), "mensaje de sin clase");
+   verificar(!s.registrarIngreso(CARLOS, 2, 425, lunes), "martes: no tiene clase");
+   verificar(!s.registrarIngreso(CARLOS, 1, 360, lunes), "06:00: fuera de horario");
+   verificar(contiene(s.getMensaje(), "Fuera del horario"), "mensaje de fuera de horario");
+   verificar(!s.registrarIngreso(CARLOS, 1, 1260, lunes), "21:00: fuera de horario");
+   verificar(!s.registrarIngreso(ETHAM, 1, 425, lunes), "docente no registrado");
+   verificar(contiene(s.getMensaje(), "No existe un docente"), "mensaje de docente no registrado");
+   verificar(!s.registrarIngreso("123", 1, 425, lunes), "cedula invalida");
+   verificar(contiene(s.getMensaje(), "exactamente 10 digitos"), "mensaje de cedula invalida");
+
+   // Segunda franja de Carlos (09:00-11:00): no se puede ingresar en los ultimos 10 minutos.
+   verificar(!s.registrarIngreso(CARLOS, 1, 655, lunes), "10:55: ya es horario de salida");
+   verificar(contiene(s.getMensaje(), "horario de salida"), "mensaje de horario de salida");
+   verificar(s.registrarIngreso(CARLOS, 1, 545, lunes), "ingreso en la franja 2 a las 09:05");
+
+   // --- Salida ---
+   verificar(!s.registrarSalida(CARLOS, 1, 510, lunes), "08:30: todavia no es hora de salida");
+   verificar(contiene(s.getMensaje(), "La salida solo se puede registrar"), "mensaje de salida temprana");
+   verificar(s.registrarSalida(CARLOS, 1, 535, lunes), "salida a las 08:55");
+   verificar(!s.registrarSalida(CARLOS, 1, 536, lunes), "no se puede salir dos veces");
+   verificar(contiene(s.getMensaje(), "Ya registro su salida"), "mensaje de salida repetida");
+
+   Sistema otro(ARCHIVO);
+   cargarBase(otro);
+   verificar(!otro.registrarSalida(CARLOS, 1, 535, lunes), "salida sin ingreso previo");
+   verificar(contiene(otro.getMensaje(), "No tiene un ingreso registrado"), "mensaje de salida sin ingreso");
+
+   // --- El registro guardado tiene los datos correctos ---
+   const RegistroAsistencia* primero = s.getRegistros().getCabeza()->dato;
+   verificarIgual(lunes, primero->getFecha(), "fecha del registro");
+   verificarIgual("14872", primero->getNrc(), "NRC del registro");
+   verificarIgual(425, primero->getHoraIngreso(), "hora de ingreso del registro");
+   verificarIgual(535, primero->getHoraSalida(), "hora de salida del registro");
+   verificarIgual("PUNTUAL", primero->getEstado(), "estado del registro");
+
+   cerrarSeccion();
+}
+
+// =====================================================================
+// 9. Sistema: eliminar docentes y cursos
+// =====================================================================
+void pruebasSistemaEliminar() {
+   seccion("Sistema: eliminar docentes y cursos");
+
+   Sistema s(ARCHIVO);
+   cargarBase(s);
+   const std::string lunes = "02/11/2026";
+   s.registrarIngreso(CARLOS, 1, 425, lunes);     // registro de Carlos en 14872
+   s.registrarIngreso(ANA, 1, 425, lunes);        // registro de Ana en 15033
+
+   // --- Contadores (lo que muestra el menu antes de confirmar) ---
+   verificarIgual(2, s.contarCursosDeDocente(CARLOS), "Carlos tiene 2 cursos");
+   verificarIgual(1, s.contarCursosDeDocente(ANA), "Ana tiene 1 curso");
+   verificarIgual(1, s.contarRegistrosDeDocente(CARLOS), "Carlos tiene 1 registro");
+   verificarIgual(1, s.contarRegistrosDeCurso("15033"), "15033 tiene 1 registro");
+   verificarIgual(0, s.contarRegistrosDeCurso("16210"), "16210 no tiene registros");
+
+   // --- Eliminar docente ---
+   verificar(s.eliminarDocente(CARLOS), "eliminar a Carlos");
+   verificar(contiene(s.getMensaje(), "eliminado"), "mensaje de docente eliminado");
+   verificar(s.obtenerDocente(CARLOS) == nullptr, "Carlos ya no existe");
+   verificarIgual(1, static_cast<int>(s.getDocentes().obtenerTamanio()), "queda 1 docente");
+   verificar(s.obtenerCurso("14872") != nullptr, "el curso 14872 sigue existiendo");
+   verificar(!s.obtenerCurso("14872")->tieneDocente(), "14872 quedo sin docente");
+   verificar(!s.obtenerCurso("16210")->tieneDocente(), "16210 quedo sin docente");
+   verificar(s.obtenerCurso("14872")->tieneHorario(1, 1), "14872 conserva sus horarios");
+   verificarIgual(0, s.contarRegistrosDeDocente(CARLOS), "los registros de Carlos se borraron");
+   verificarIgual(1, static_cast<int>(s.getRegistros().obtenerTamanio()), "el registro de Ana sigue");
+   verificar(s.obtenerCurso("15033")->tieneDocente(), "Ana conserva su curso");
+   verificar(!s.eliminarDocente(CARLOS), "eliminar otra vez falla");
+   verificar(contiene(s.getMensaje(), "No existe un docente"), "mensaje de docente inexistente");
+   verificar(!s.eliminarDocente("123"), "eliminar con cedula invalida falla");
+
+   // --- Eliminar curso ---
+   verificar(s.eliminarCurso("15033"), "eliminar el curso 15033");
+   verificar(contiene(s.getMensaje(), "eliminado"), "mensaje de curso eliminado");
+   verificar(s.obtenerCurso("15033") == nullptr, "15033 ya no existe");
+   verificarIgual(2, static_cast<int>(s.getCursos().obtenerTamanio()), "quedan 2 cursos");
+   verificarIgual(0, static_cast<int>(s.getRegistros().obtenerTamanio()), "los registros del curso se borraron");
+   verificar(s.obtenerDocente(ANA) != nullptr, "Ana sigue registrada");
+   verificar(!s.eliminarCurso("15033"), "eliminar otra vez falla");
+   verificar(contiene(s.getMensaje(), "No existe un curso"), "mensaje de curso inexistente");
+   verificar(!s.eliminarCurso("12"), "eliminar con NRC invalido falla");
+
+   // --- Despues de eliminar se puede volver a crear lo mismo ---
+   verificar(s.crearCurso("15033", "Programacion Avanzada"), "se puede volver a crear 15033");
+   verificar(s.registrarDocente(CARLOS, "Carlos", "Mendoza"), "se puede volver a registrar a Carlos");
+
+   // --- Eliminar todos los cursos uno por uno (cabeza, medio y cola) ---
+   Sistema t(ARCHIVO);
+   t.crearCurso("1111", "Uno");
+   t.crearCurso("2222", "Dos");
+   t.crearCurso("3333", "Tres");
+   verificar(t.eliminarCurso("2222"), "eliminar el curso del medio");
+   verificar(t.eliminarCurso("1111"), "eliminar el curso de la cabeza");
+   verificar(t.eliminarCurso("3333"), "eliminar el ultimo curso");
+   verificar(t.getCursos().estaVacia(), "la lista de cursos queda vacia");
+
+   cerrarSeccion();
+}
+
+// =====================================================================
+// 10. Sistema: guardar, cargar y formatear
+// =====================================================================
+void pruebasSistemaArchivo() {
+   seccion("Sistema: guardar, cargar y formatear");
+
+   std::remove(ARCHIVO.c_str());
+
+   // --- Cargar un archivo que no existe ---
+   {
+      Sistema s(ARCHIVO);
+      verificarIgual(-1, s.cargar(), "cargar sin archivo devuelve -1");
+   }
+
+   // --- Guardar y volver a cargar: los datos deben ser los mismos ---
+   {
+      Sistema s(ARCHIVO);
+      cargarBase(s);
+      s.registrarIngreso(CARLOS, 1, 425, "02/11/2026");
+      s.registrarSalida(CARLOS, 1, 535, "02/11/2026");
+      s.registrarIngreso(ANA, 1, 440, "02/11/2026");
+      verificar(s.guardar(), "guardar el archivo");
+   }
+   {
+      Sistema s(ARCHIVO);
+      verificarIgual(0, s.cargar(), "cargar el archivo guardado: 0 lineas ignoradas");
+      verificarIgual(2, static_cast<int>(s.getDocentes().obtenerTamanio()), "se cargaron 2 docentes");
+      verificarIgual(3, static_cast<int>(s.getCursos().obtenerTamanio()), "se cargaron 3 cursos");
+      verificarIgual(2, static_cast<int>(s.getRegistros().obtenerTamanio()), "se cargaron 2 registros");
+      verificar(s.obtenerCurso("14872")->tieneHorario(1, 1), "se cargaron los horarios");
+      verificarIgual(CARLOS, s.obtenerCurso("14872")->getCedulaDocente(), "se cargo el docente del curso");
+      const RegistroAsistencia* r1 = s.getRegistros().getCabeza()->dato;
+      verificarIgual(425, r1->getHoraIngreso(), "ingreso del primer registro");
+      verificarIgual(535, r1->getHoraSalida(), "salida del primer registro");
+      verificarIgual("PUNTUAL", r1->getEstado(), "estado del primer registro");
+      const RegistroAsistencia* r2 = s.getRegistros().getCola()->dato;
+      verificarIgual(-1, r2->getHoraSalida(), "el segundo registro no tiene salida");
+      verificarIgual("ATRASO", r2->getEstado(), "estado del segundo registro");
+   }
+
+   // --- Cargar un archivo con lineas danadas: se ignoran y el programa no falla ---
+   escribirArchivo(ARCHIVO,
+      "# comentario\n"
+      "VERSION|1\n"
+      "\n"
+      "D|1710034065|Carlos|Mendoza\n"
+      "D|0912345675|Ana|Paredes\r\n"          // termina con \r (archivo de Windows): debe aceptarse
+      "D|123|Mal|Dato\n"                      // cedula invalida
+      "D|1005084395|Etham|Paredes2\n"         // apellido con numero
+      "D|1005084395|Etham\n"                  // faltan campos
+      "C|14872|Estructura de Datos|1710034065\n"
+      "C|99|Corto|-\n"                        // NRC invalido
+      "H|14872|9|1\n"                         // dia invalido
+      "H|14872|1|1\n"
+      "R|31/02/2026|14872|1710034065|1|425|-|PUNTUAL\n"   // fecha que no existe
+      "R|02/11/2026|14872|1710034065|1|425|-|ATRASO\n"    // estado que no coincide con la hora
+      "X|algo desconocido\n");
+   {
+      Sistema s(ARCHIVO);
+      verificarIgual(8, s.cargar(), "8 lineas danadas ignoradas");
+      verificarIgual(2, static_cast<int>(s.getDocentes().obtenerTamanio()), "los 2 docentes validos se cargaron");
+      verificarIgual(1, static_cast<int>(s.getCursos().obtenerTamanio()), "el curso valido se cargo");
+      verificar(s.obtenerCurso("14872")->tieneHorario(1, 1), "el horario valido se cargo");
+      verificarIgual(0, static_cast<int>(s.getRegistros().obtenerTamanio()), "ningun registro danado se cargo");
+      verificarIgual(5, static_cast<int>(s.getAvisos().obtenerTamanio()), "solo se guardan los primeros 5 avisos");
+      verificar(contiene(*(s.getAvisos().getCabeza()->dato), "Linea"), "el aviso indica la linea");
+   }
+
+   // --- Formatear: vacia la memoria y borra el archivo ---
+   {
+      Sistema s(ARCHIVO);
+      cargarBase(s);
+      s.guardar();
+      verificar(s.formatear(), "formatear borra el archivo");
+      verificar(s.getDocentes().estaVacia(), "formatear vacia los docentes");
+      verificar(s.getCursos().estaVacia(), "formatear vacia los cursos");
+      verificar(s.getRegistros().estaVacia(), "formatear vacia los registros");
+      Sistema nuevo(ARCHIVO);
+      verificarIgual(-1, nuevo.cargar(), "despues de formatear el archivo ya no existe");
+      verificar(!s.formatear(), "formatear sin archivo devuelve false (no hay nada que borrar)");
+   }
+
+   std::remove(ARCHIVO.c_str());
+   cerrarSeccion();
+}
+
+// =====================================================================
+// Programa principal de las pruebas
+// =====================================================================
+int main() {
+   std::cout << "PRUEBAS UNITARIAS - CONTROL DE ASISTENCIA DOCENTE\n";
+
+   pruebasListaDoble();
+   pruebasUtilidadesHorario();
+   pruebasValidaciones();
+   pruebasHoraYFecha();
+   pruebasEntidades();
+   pruebasSistemaDocentesYCursos();
+   pruebasSistemaHorarios();
+   pruebasSistemaAsistencia();
+   pruebasSistemaEliminar();
+   pruebasSistemaArchivo();
+
+   std::cout << "\n==========================================\n"
+             << "  Verificaciones: " << total << "   Correctas: " << (total - fallidas)
+             << "   Fallidas: " << fallidas << "\n"
+             << "==========================================\n";
+   return fallidas == 0 ? 0 : 1;
+}
