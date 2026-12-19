@@ -74,6 +74,26 @@ int horaAMinutos(const std::string& hora);           // "07:10" -> 430 (la hora 
 int diaDeLaSemana(const std::string& fecha);         // 0 = domingo ... 6 = sabado (fecha ya valida)
 int fechaAEntero(const std::string& fecha);          // "05/11/2026" -> 20261105 (para comparar fechas)
 
+// --- Colores ANSI de la consola ---
+// Poner USAR_COLORES en false desactiva todos los colores del programa.
+const bool USAR_COLORES = true;
+const char* const COLOR_NORMAL = "\033[0m";
+const char* const COLOR_VERDE = "\033[1;32m";      // exito
+const char* const COLOR_ROJO = "\033[1;31m";       // error
+const char* const COLOR_CIAN = "\033[1;36m";       // titulos
+const char* const COLOR_AMARILLO = "\033[1;33m";   // avisos (fin de semana, feriado)
+const char* const COLOR_GRIS = "\033[0;37m";       // bordes
+
+// Activa el modo de terminal virtual en Windows (SetConsoleMode con
+// ENABLE_VIRTUAL_TERMINAL_PROCESSING) para que la consola entienda los colores.
+// Devuelve false si no se pudo (consola antigua o salida redirigida a un archivo):
+// en ese caso el programa sigue funcionando, pero sin colores.
+bool activarColores();
+// Devuelve el texto envuelto en el color (o el texto tal cual si no hay colores).
+std::string colorear(const std::string& texto, const char* color);
+// Limpia la pantalla (solo si los colores ANSI estan activos).
+void limpiarPantalla();
+
 // --- Reloj ---
 void ahora(std::string& fecha, int& minutos, int& diaSemana);
 

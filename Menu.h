@@ -11,6 +11,10 @@
 #include "Sistema.h"
 
 // Interfaz de consola. Solo pide datos, llama a Sistema y muestra los resultados.
+// Todo el dibujo de la consola (banner, marcos, secciones, opciones y mensajes con
+// color) esta en los metodos "dibujar..." y "mostrar...": no se repite en el codigo.
+// Solo se usan caracteres ASCII (sin tildes ni cajas Unicode) para que se vea bien
+// en la terminal de VS Code y en cmd.
 class Menu
 {
 public:
@@ -25,6 +29,18 @@ private:
    int dia;                 // 0 = domingo ... 6 = sabado
    std::string ultimaCedulaBuscada;   // ultima cedula buscada en el arbol (para resaltar su camino)
    std::string ultimoDestino;         // ultimo bloque calculado con Dijkstra (para resaltar la ruta)
+
+   // Dibujo de la consola (ANCHO_MARCO columnas)
+   void dibujarBanner() const;                                   // "ESPE" en arte ASCII y bienvenida
+   void dibujarLinea(char relleno) const;                        // +=====+ o +-----+
+   void dibujarTexto(const std::string& texto, const char* color, bool centrado) const;   // | texto |
+   void dibujarMarco(const std::string& titulo) const;           // titulo de una pantalla
+   void dibujarSeccion(const std::string& nombre) const;         // +-- ASISTENCIA -----+
+   void dibujarOpcion(int numero, const std::string& texto) const;   // |  [1]  Registrar ingreso |
+   void mostrarExito(const std::string& texto) const;            // [OK] en verde
+   void mostrarError(const std::string& texto) const;            // [ERROR] en rojo
+   void mostrarAviso(const std::string& texto) const;            // [AVISO] en amarillo
+   std::string estadoDelDia(const char*& color) const;           // "Dia laborable", "Feriado: Navidad"...
 
    void actualizarReloj();                 // si no hay simulacion, lee la hora real
    void mostrarResultado(bool exito);      // muestra el mensaje y, si salio bien, guarda en el archivo
@@ -48,6 +64,7 @@ private:
    void rutaProximaClase();                                         // Dijkstra desde el DCCO
    void verArbolGrafico();                                          // ventana de raylib
    void verGrafoGrafico();                                          // ventana de raylib
+   void consultarFeriado();                                         // dia laborable, fin de semana o feriado
 
    // Menu de administrador
    void menuAdministrador();

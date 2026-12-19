@@ -41,12 +41,14 @@ classDiagram
         -void reporteAsistencia()
         -void dibujarBanner() (nuevo)
         -void dibujarMarco(string titulo) (nuevo)
-        -void dibujarLinea(char borde) (nuevo)
+        -void dibujarLinea(char relleno) (nuevo)
+        -void dibujarTexto(string texto, color, bool centrado) (nuevo)
         -void dibujarSeccion(string nombre) (nuevo)
         -void dibujarOpcion(int numero, string texto) (nuevo)
         -void mostrarExito(string texto) (nuevo)
         -void mostrarError(string texto) (nuevo)
-        -string estadoDelDia() (nuevo)
+        -void mostrarAviso(string texto) (nuevo)
+        -string estadoDelDia(color&) (nuevo)
         -void modificarDocente() (nuevo)
         -void modificarCurso() (nuevo)
         -string pedirLugar(string titulo, string ninguno) (nuevo)
@@ -236,6 +238,10 @@ classDiagram
         +VERTICE_ORIGEN = DCCO (nuevo)
         +ahora(fecha, minutos, diaSemana)
         +fechaAEntero(fecha) int (nuevo)
+        +USAR_COLORES, COLOR_VERDE, COLOR_ROJO, COLOR_CIAN (nuevo)
+        +activarColores() bool (nuevo)
+        +colorear(texto, color) string (nuevo)
+        +limpiarPantalla() (nuevo)
     }
 
     class Graficos {

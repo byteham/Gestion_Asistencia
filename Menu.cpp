@@ -14,11 +14,7 @@ using namespace Utilidades;
 
 namespace {
 
-// Imprime un titulo enmarcado con lineas de "=".
-void encabezado(const char* titulo) {
-   cout << "\n==========================================\n  " << titulo
-        << "\n==========================================\n";
-}
+const int ANCHO_MARCO = 66;          // columnas del marco, incluidos los bordes
 
 }  // namespace
 
@@ -30,6 +26,171 @@ void encabezado(const char* titulo) {
 // Return:     
 ////////////////////////////////////////////////////////////////////////
 Menu::Menu(const std::string& ruta) : sistema(ruta), horaSimulada(false), minutos(0), dia(0) {}
+
+// ---------------------------------------------------------------- dibujo de la consola
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Menu::dibujarBanner()
+// Purpose:    Implementation of Menu::dibujarBanner()
+// Return:     void
+////////////////////////////////////////////////////////////////////////
+// Banner grande con las letras ESPE en arte ASCII y el mensaje de bienvenida.
+void Menu::dibujarBanner() const {
+   cout << "\n";
+   cout << colorear("     ########    ######    ########    ########", COLOR_VERDE) << "\n"
+        << colorear("     ##         ##    ##   ##     ##   ##", COLOR_VERDE) << "\n"
+        << colorear("     ##         ##         ##     ##   ##", COLOR_VERDE) << "\n"
+        << colorear("     ######      ######    ########    ######", COLOR_VERDE) << "\n"
+        << colorear("     ##               ##   ##          ##", COLOR_VERDE) << "\n"
+        << colorear("     ##         ##    ##   ##          ##", COLOR_VERDE) << "\n"
+        << colorear("     ########    ######    ##          ########", COLOR_VERDE) << "\n\n"
+        << "  " << colorear("Bienvenido al sistema de control de asistencia docente", COLOR_CIAN) << "\n"
+        << "  Universidad de las Fuerzas Armadas ESPE\n";
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Menu::dibujarLinea(relleno)
+// Purpose:    Implementation of Menu::dibujarLinea()
+// Parameters:
+// - relleno
+// Return:     void
+////////////////////////////////////////////////////////////////////////
+// Linea horizontal del marco: "+" + relleno + "+" (por ejemplo +=====+ o +-----+).
+void Menu::dibujarLinea(char relleno) const {
+   cout << "  " << colorear("+" + std::string(ANCHO_MARCO - 2, relleno) + "+", COLOR_GRIS) << "\n";
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Menu::dibujarTexto(texto, color, centrado)
+// Purpose:    Implementation of Menu::dibujarTexto()
+// Parameters:
+// - texto
+// - color
+// - centrado
+// Return:     void
+////////////////////////////////////////////////////////////////////////
+// Una linea dentro del marco: "| texto |". El relleno con espacios se calcula con el
+// texto SIN color (los codigos ANSI no ocupan columnas); si no cabe, se recorta.
+void Menu::dibujarTexto(const std::string& texto, const char* color, bool centrado) const {
+   const int interior = ANCHO_MARCO - 4;                        // "| " + texto + " |"
+   std::string visible = texto;
+   if (static_cast<int>(visible.size()) > interior) visible.resize(interior);
+   const int sobra = interior - static_cast<int>(visible.size());
+   const int izquierda = centrado ? sobra / 2 : 0;
+   const std::string borde = colorear("|", COLOR_GRIS);
+   cout << "  " << borde << " " << std::string(izquierda, ' ')
+        << (color != nullptr ? colorear(visible, color) : visible)
+        << std::string(sobra - izquierda, ' ') << " " << borde << "\n";
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Menu::dibujarMarco(titulo)
+// Purpose:    Implementation of Menu::dibujarMarco()
+// Parameters:
+// - titulo
+// Return:     void
+////////////////////////////////////////////////////////////////////////
+// Titulo de una pantalla dentro de un marco doble:
+//   +================================================================+
+//   |                       REGISTRAR INGRESO                        |
+//   +================================================================+
+void Menu::dibujarMarco(const std::string& titulo) const {
+   cout << "\n";
+   dibujarLinea('=');
+   dibujarTexto(titulo, COLOR_CIAN, true);
+   dibujarLinea('=');
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Menu::dibujarSeccion(nombre)
+// Purpose:    Implementation of Menu::dibujarSeccion()
+// Parameters:
+// - nombre
+// Return:     void
+////////////////////////////////////////////////////////////////////////
+// Separador de una seccion del menu: "+-- ASISTENCIA ------------------+".
+void Menu::dibujarSeccion(const std::string& nombre) const {
+   const std::string inicio = "+-- ";
+   const std::string resto(ANCHO_MARCO - static_cast<int>(inicio.size() + nombre.size()) - 2, '-');
+   cout << "  " << colorear(inicio, COLOR_GRIS) << colorear(nombre, COLOR_CIAN)
+        << colorear(" " + resto + "+", COLOR_GRIS) << "\n";
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Menu::dibujarOpcion(numero, texto)
+// Purpose:    Implementation of Menu::dibujarOpcion()
+// Parameters:
+// - numero
+// - texto
+// Return:     void
+////////////////////////////////////////////////////////////////////////
+// Una opcion del menu dentro del marco: "|  [1]  Registrar ingreso   |".
+void Menu::dibujarOpcion(int numero, const std::string& texto) const {
+   std::string etiqueta = "[" + std::to_string(numero) + "]";
+   etiqueta += std::string(etiqueta.size() < 5 ? 5 - etiqueta.size() : 1, ' ');   // alinea [1] y [10]
+   dibujarTexto(" " + etiqueta + texto, nullptr, false);
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Menu::mostrarExito(texto)
+// Purpose:    Implementation of Menu::mostrarExito()
+// Parameters:
+// - texto
+// Return:     void
+////////////////////////////////////////////////////////////////////////
+// Mensaje de exito en verde: "[OK] texto".
+void Menu::mostrarExito(const std::string& texto) const {
+   cout << "\n  " << colorear("[OK] " + texto, COLOR_VERDE) << "\n";
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Menu::mostrarError(texto)
+// Purpose:    Implementation of Menu::mostrarError()
+// Parameters:
+// - texto
+// Return:     void
+////////////////////////////////////////////////////////////////////////
+// Mensaje de error en rojo: "[ERROR] texto". Los mensajes de fecha de Sistema ya
+// empiezan con "Error:" ("Error: es sabado, no hay clases"), y no se repite la etiqueta.
+void Menu::mostrarError(const std::string& texto) const {
+   const bool yaTieneEtiqueta = texto.compare(0, 6, "Error:") == 0;
+   cout << "\n  " << colorear((yaTieneEtiqueta ? "" : "[ERROR] ") + texto, COLOR_ROJO) << "\n";
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Menu::mostrarAviso(texto)
+// Purpose:    Implementation of Menu::mostrarAviso()
+// Parameters:
+// - texto
+// Return:     void
+////////////////////////////////////////////////////////////////////////
+// Aviso en amarillo: "[AVISO] texto".
+void Menu::mostrarAviso(const std::string& texto) const {
+   cout << "  " << colorear("[AVISO] " + texto, COLOR_AMARILLO) << "\n";
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Menu::estadoDelDia(color)
+// Purpose:    Implementation of Menu::estadoDelDia()
+// Parameters:
+// - color
+// Return:     std::string
+////////////////////////////////////////////////////////////////////////
+// Estado del dia vigente (real o simulado): "Dia laborable", "Fin de semana: no hay
+// clases" o "Feriado: Navidad". Por referencia devuelve el color con que se muestra.
+std::string Menu::estadoDelDia(const char*& color) const {
+   std::string nombre;
+   if (dia == 0 || dia == 6) {
+      color = COLOR_AMARILLO;
+      return "Fin de semana: no hay clases";
+   }
+   if (sistema.esFeriado(fecha, nombre)) {
+      color = COLOR_AMARILLO;
+      return "Feriado: " + nombre;
+   }
+   color = COLOR_VERDE;
+   return "Dia laborable";
+}
 
 ////////////////////////////////////////////////////////////////////////
 // Name:       Menu::actualizarReloj()
@@ -53,10 +214,8 @@ void Menu::actualizarReloj() {
 ////////////////////////////////////////////////////////////////////////
 // Muestra el mensaje que dejo Sistema ([OK] o [ERROR]). Si salio bien, guarda en el archivo.
 void Menu::mostrarResultado(bool exito) {
-   const std::string& texto = sistema.getMensaje();
-   // Los mensajes de fecha ya empiezan con "Error:"; no se repite la etiqueta.
-   if (!exito && texto.compare(0, 6, "Error:") == 0) cout << "\n  " << texto << "\n";
-   else cout << (exito ? "\n  [OK] " : "\n  [ERROR] ") << texto << "\n";
+   if (exito) mostrarExito(sistema.getMensaje());
+   else mostrarError(sistema.getMensaje());
    if (exito) guardarCambios();
 }
 
@@ -75,25 +234,25 @@ void Menu::cargarDatos() {
       cout << "\n  Datos cargados desde " << sistema.getRuta() << ": " << sistema.getDocentes().obtenerTamanio()
            << " docente(s), " << sistema.getCursos().obtenerTamanio() << " curso(s), "
            << sistema.getRegistros().obtenerTamanio() << " registro(s).\n";
-      if (ignorados > 0) cout << "  Aviso: " << ignorados << " linea(s) del archivo se ignoraron.\n";
+      if (ignorados > 0) mostrarAviso(std::to_string(ignorados) + " linea(s) del archivo se ignoraron.");
    }
 
    const int cantidadFeriados = sistema.cargarFeriados();
    if (cantidadFeriados < 0)
-      cout << "  [AVISO] No se pudo leer ni crear " << sistema.getRutaFeriados() << ": no se validaran feriados.\n";
+      mostrarAviso("No se pudo leer ni crear " + sistema.getRutaFeriados() + ": no se validaran feriados.");
    else
       cout << "  Feriados cargados desde " << sistema.getRutaFeriados() << ": " << cantidadFeriados << ".\n";
 
    const int lugares = sistema.cargarCampus();
    if (lugares < 0)
-      cout << "  [AVISO] No se pudo leer ni crear " << sistema.getRutaCampus() << ": no habra rutas.\n";
+      mostrarAviso("No se pudo leer ni crear " + sistema.getRutaCampus() + ": no habra rutas.");
    else
       cout << "  Campus cargado desde " << sistema.getRutaCampus() << ": " << lugares << " lugar(es), "
            << sistema.contarAristas() << " camino(s).\n";
 
    // Lineas rechazadas del archivo de datos, del de feriados y del campus.
    for (Nodo<std::string>* n = sistema.getAvisos().getCabeza(); n != nullptr; n = n->siguiente)
-      cout << "    - " << *(n->dato) << "\n";
+      cout << "    - " << colorear(*(n->dato), COLOR_AMARILLO) << "\n";
 }
 
 ////////////////////////////////////////////////////////////////////////
@@ -104,7 +263,7 @@ void Menu::cargarDatos() {
 // Guarda todo en el archivo e informa si hubo algun problema.
 void Menu::guardarCambios() {
    if (sistema.guardar()) cout << "  Datos guardados en " << sistema.getRuta() << ".\n";
-   else cout << "  [AVISO] No se pudieron guardar los datos: " << sistema.getMensaje() << "\n";
+   else mostrarAviso("No se pudieron guardar los datos: " + sistema.getMensaje());
 }
 
 ////////////////////////////////////////////////////////////////////////
@@ -114,36 +273,58 @@ void Menu::guardarCambios() {
 ////////////////////////////////////////////////////////////////////////
 // Bucle del menu principal: se repite hasta que el usuario elige 0 (Salir).
 void Menu::ejecutar() {
+   activarColores();                 // modo de terminal virtual de Windows (colores ANSI)
+   limpiarPantalla();
+   dibujarBanner();
    cargarDatos();
+   pausar();
    while (true) {
       actualizarReloj();
-      encabezado("CONTROL DE ASISTENCIA DOCENTE - ESPE");
-      cout << "  Fecha y hora: " << nombreDia(dia) << " " << fecha << " " << formatoHora(minutos)
-           << (horaSimulada ? "  (SIMULADA)" : "") << "\n\n"
-           << "  [1] Registrar ingreso\n"
-           << "  [2] Registrar salida\n"
-           << "  [3] Ruta a mi proxima clase (Dijkstra desde el DCCO)\n"
-           << "  [4] Buscar docente por cedula (arbol binario)\n"
-           << "  [5] Consultar asistencia de un docente (tabla hash)\n"
-           << "  [6] Consultar asistencia de un docente en un rango de fechas\n"
-           << "  [7] Ver arbol grafico (raylib)\n"
-           << "  [8] Ver grafo / ruta grafica (raylib)\n"
-           << "  [9] Menu de administrador\n"
-           << "  [10] Simular fecha y hora (para pruebas)\n"
-           << "  [0] Salir\n\n";
+      limpiarPantalla();
+      dibujarBanner();
 
-      switch (leerOpcion("  Seleccione una opcion: ", 0, 10)) {
+      // Encabezado: titulo, fecha y hora del sistema y estado del dia.
+      const char* colorEstado = COLOR_VERDE;
+      const std::string estado = estadoDelDia(colorEstado);
+      cout << "\n";
+      dibujarLinea('=');
+      dibujarTexto("CONTROL DE ASISTENCIA DOCENTE - ESPE", COLOR_CIAN, true);
+      dibujarTexto(nombreDia(dia) + " " + fecha + "  " + formatoHora(minutos) +
+                   (horaSimulada ? "  (HORA SIMULADA)" : ""), horaSimulada ? COLOR_AMARILLO : nullptr, true);
+      dibujarTexto(estado, colorEstado, true);
+      dibujarLinea('=');
+
+      dibujarSeccion("ASISTENCIA");
+      dibujarOpcion(1, "Registrar ingreso");
+      dibujarOpcion(2, "Registrar salida");
+      dibujarOpcion(3, "Ruta a mi proxima clase (Dijkstra desde el DCCO)");
+      dibujarSeccion("BUSQUEDA Y CONSULTAS");
+      dibujarOpcion(4, "Buscar docente por cedula (arbol binario)");
+      dibujarOpcion(5, "Consultar asistencia de un docente (tabla hash)");
+      dibujarOpcion(6, "Consultar asistencia en un rango de fechas");
+      dibujarOpcion(7, "Consultar si una fecha es feriado");
+      dibujarOpcion(8, "Ver arbol grafico");
+      dibujarOpcion(9, "Ver grafo / ruta grafica");
+      dibujarSeccion("SISTEMA");
+      dibujarOpcion(10, "Menu de administrador");
+      dibujarOpcion(11, "Simular fecha y hora (para pruebas)");
+      dibujarOpcion(0, "Salir");
+      dibujarLinea('=');
+      cout << "\n";
+
+      switch (leerOpcion("  Seleccione una opcion: ", 0, 11)) {
          case 1: registrarMarca(true); break;
          case 2: registrarMarca(false); break;
          case 3: rutaProximaClase(); break;
          case 4: buscarDocenteArbol(); break;
          case 5: consultarAsistencia(false); break;
          case 6: consultarAsistencia(true); break;
-         case 7: verArbolGrafico(); break;
-         case 8: verGrafoGrafico(); break;
-         case 9: menuAdministrador(); break;
-         case 10: simularFechaHora(); break;
-         case 0: cout << "\nHasta luego.\n"; return;
+         case 7: consultarFeriado(); break;
+         case 8: verArbolGrafico(); break;
+         case 9: verGrafoGrafico(); break;
+         case 10: menuAdministrador(); break;
+         case 11: simularFechaHora(); break;
+         case 0: cout << "\n  " << colorear("Hasta luego.", COLOR_CIAN) << "\n"; return;
       }
    }
 }
@@ -159,11 +340,11 @@ void Menu::ejecutar() {
 ////////////////////////////////////////////////////////////////////////
 // Pide la cedula del docente y registra su ingreso (true) o su salida (false).
 void Menu::registrarMarca(bool esIngreso) {
-   encabezado(esIngreso ? "REGISTRAR INGRESO" : "REGISTRAR SALIDA");
+   dibujarMarco(esIngreso ? "REGISTRAR INGRESO" : "REGISTRAR SALIDA");
    actualizarReloj();
    // Sabados, domingos y feriados los rechaza Sistema (tambien con la hora simulada).
    if (!sistema.validarDiaLaborable(fecha, dia)) {
-      cout << "\n  " << sistema.getMensaje() << "\n";
+      mostrarError(sistema.getMensaje());
       pausar();
       return;
    }
@@ -180,15 +361,17 @@ void Menu::registrarMarca(bool esIngreso) {
 ////////////////////////////////////////////////////////////////////////
 // Permite probar el sistema con una fecha y hora inventadas, o volver a la hora real.
 void Menu::simularFechaHora() {
-   encabezado("SIMULAR FECHA Y HORA");
-   cout << "  [1] Usar una fecha y hora de prueba\n"
-        << "  [2] Volver a la hora real\n"
-        << "  [0] Cancelar\n\n";
+   dibujarMarco("SIMULAR FECHA Y HORA");
+   dibujarOpcion(1, "Usar una fecha y hora de prueba");
+   dibujarOpcion(2, "Volver a la hora real");
+   dibujarOpcion(0, "Cancelar");
+   dibujarLinea('=');
+   cout << "\n";
    const int opcion = leerOpcion("  Seleccione una opcion: ", 0, 2);
    if (opcion == 0) return;
    if (opcion == 2) {
       horaSimulada = false;
-      cout << "\n  Se usa la hora real del equipo.\n";
+      mostrarExito("Se usa la hora real del equipo.");
       pausar();
       return;
    }
@@ -198,7 +381,7 @@ void Menu::simularFechaHora() {
    minutos = nuevosMinutos;
    dia = nuevoDia;
    horaSimulada = true;
-   cout << "\n  Fecha y hora simuladas configuradas.\n";
+   mostrarExito("Fecha y hora simuladas configuradas. Las validaciones de dia y hora se aplican igual.");
    pausar();
 }
 
@@ -210,7 +393,7 @@ void Menu::simularFechaHora() {
 // BUSCAR en el arbol binario: muestra los datos del docente, cuantas comparaciones
 // hizo el arbol y el camino recorrido desde la raiz, y dibuja el arbol en texto.
 void Menu::buscarDocenteArbol() {
-   encabezado("BUSCAR DOCENTE EN EL ARBOL");
+   dibujarMarco("BUSCAR DOCENTE EN EL ARBOL");
    const NodoArbol* raiz = sistema.getRaizArbol();
    if (raiz == nullptr) {
       cout << "  El arbol esta vacio: no hay docentes registrados.\n";
@@ -222,7 +405,7 @@ void Menu::buscarDocenteArbol() {
    int comparaciones = 0;
    const Docente* docente = sistema.buscarEnArbol(cedula, comparaciones);
 
-   if (docente == nullptr) cout << "\n  [ERROR] No existe un docente con la cedula " << cedula << ".\n";
+   if (docente == nullptr) mostrarError("No existe un docente con la cedula " + cedula + ".");
    else {
       cout << "\n  Docente encontrado:\n";
       mostrarDocente(docente);
@@ -268,7 +451,7 @@ void Menu::imprimirArbol(const NodoArbol* nodo, int nivel, const std::string& ca
 // CONSULTA en la tabla hash: pide la cedula (y, si conRango, dos fechas) y muestra
 // todos los registros del docente con su resumen.
 void Menu::consultarAsistencia(bool conRango) {
-   encabezado(conRango ? "CONSULTAR ASISTENCIA EN UN RANGO DE FECHAS" : "CONSULTAR ASISTENCIA DE UN DOCENTE");
+   dibujarMarco(conRango ? "CONSULTAR ASISTENCIA EN UN RANGO DE FECHAS" : "CONSULTAR ASISTENCIA DE UN DOCENTE");
    actualizarReloj();                 // cierra como SIN SALIDA lo que ya vencio antes de consultar
    const std::string cedula = leerCedula("  Cedula del docente: ");
    std::string desde, hasta;
@@ -278,7 +461,7 @@ void Menu::consultarAsistencia(bool conRango) {
       hasta = leerFecha("  Hasta (dd/mm/aaaa): ", diaSemana);
    }
    if (!sistema.consultarAsistencia(cedula, desde, hasta)) {
-      cout << "\n  [ERROR] " << sistema.getMensaje() << "\n";
+      mostrarError(sistema.getMensaje());
       pausar();
       return;
    }
@@ -326,12 +509,13 @@ void Menu::mostrarConsulta() const {
 // Pide la cedula, busca la proxima clase del docente y muestra la ruta mas corta
 // desde el DCCO hasta su bloque: "DCCO -> Bloque B -> Bloque D: 7 min".
 void Menu::rutaProximaClase() {
-   encabezado("RUTA A MI PROXIMA CLASE");
+   dibujarMarco("RUTA A MI PROXIMA CLASE");
    actualizarReloj();
    const std::string cedula = leerCedula("  Ingrese su cedula: ");
    std::string bloque;
    const bool exito = sistema.rutaProximaClase(cedula, dia, minutos, bloque);
-   cout << (exito ? "\n  [OK] " : "\n  [ERROR] ") << sistema.getMensaje() << "\n";
+   if (exito) mostrarExito(sistema.getMensaje());
+   else mostrarError(sistema.getMensaje());
    if (exito) ultimoDestino = bloque;
    pausar();
 }
@@ -344,13 +528,13 @@ void Menu::rutaProximaClase() {
 // Abre la ventana de raylib con el arbol. Pide una cedula para resaltar su camino
 // (ENTER = la ultima buscada). Al cerrar la ventana se vuelve a este menu.
 void Menu::verArbolGrafico() {
-   encabezado("VER ARBOL GRAFICO");
+   dibujarMarco("VER ARBOL GRAFICO");
    if (!ultimaCedulaBuscada.empty()) cout << "  Ultima cedula buscada: " << ultimaCedulaBuscada << "\n";
    std::string cedula = leerTexto("  Cedula a resaltar (ENTER = la ultima buscada, 0 = ninguna): ");
    if (cedula.empty()) cedula = ultimaCedulaBuscada;
    else if (cedula == "0") cedula.clear();
    else if (!motivoCedulaInvalida(cedula).empty()) {
-      cout << "  Error: " << motivoCedulaInvalida(cedula) << "\n  Se mostrara el arbol sin resaltar.\n";
+      mostrarError(motivoCedulaInvalida(cedula) + " Se mostrara el arbol sin resaltar.");
       cedula.clear();
    }
    if (!cedula.empty()) ultimaCedulaBuscada = cedula;
@@ -366,9 +550,9 @@ void Menu::verArbolGrafico() {
 // Calcula Dijkstra desde el DCCO y abre la ventana de raylib con el grafo. Pide el
 // lugar cuyo camino mas corto se resalta (0 = solo distancias).
 void Menu::verGrafoGrafico() {
-   encabezado("VER GRAFO / RUTA GRAFICA");
+   dibujarMarco("VER GRAFO / RUTA GRAFICA");
    if (!sistema.dijkstra(VERTICE_ORIGEN)) {
-      cout << "  [ERROR] " << sistema.getMensaje() << "\n";
+      mostrarError(sistema.getMensaje());
       pausar();
       return;
    }
@@ -382,6 +566,36 @@ void Menu::verGrafoGrafico() {
    Graficos::mostrarGrafo(sistema.getVertices(), destino);
 }
 
+////////////////////////////////////////////////////////////////////////
+// Name:       Menu::consultarFeriado()
+// Purpose:    Implementation of Menu::consultarFeriado()
+// Return:     void
+////////////////////////////////////////////////////////////////////////
+// Pide una fecha y dice si ese dia hay clases: dia laborable, fin de semana o feriado
+// (usa la lista de feriados de Sistema). Al final muestra todos los feriados cargados.
+void Menu::consultarFeriado() {
+   dibujarMarco("CONSULTAR SI UNA FECHA ES FERIADO");
+   int diaSemana = 0;
+   const std::string consultada = leerFecha("  Fecha (dd/mm/aaaa): ", diaSemana);
+   std::string nombre;
+   const std::string texto = consultada + " (" + nombreDia(diaSemana) + "): ";
+   if (sistema.esFeriado(consultada, nombre))
+      cout << "\n  " << colorear(texto + "Feriado: " + nombre + ". No hay clases.", COLOR_AMARILLO) << "\n";
+   else if (diaSemana == 0 || diaSemana == 6)
+      cout << "\n  " << colorear(texto + "Fin de semana: no hay clases.", COLOR_AMARILLO) << "\n";
+   else
+      cout << "\n  " << colorear(texto + "Dia laborable.", COLOR_VERDE) << "\n";
+
+   cout << "\n  Feriados cargados desde " << sistema.getRutaFeriados() << " ("
+        << sistema.getFeriados().obtenerTamanio() << "):\n";
+   for (Nodo<std::string>* n = sistema.getFeriados().getCabeza(); n != nullptr; n = n->siguiente) {
+      const std::string& linea = *(n->dato);
+      const std::size_t separador = linea.find('|');
+      cout << "    " << std::left << std::setw(12) << linea.substr(0, separador) << linea.substr(separador + 1) << "\n";
+   }
+   pausar();
+}
+
 // ---------------------------------------------------------------- administrador
 
 ////////////////////////////////////////////////////////////////////////
@@ -392,17 +606,23 @@ void Menu::verGrafoGrafico() {
 // Submenu del administrador. Se repite hasta que el usuario elige 0 (Volver).
 void Menu::menuAdministrador() {
    while (true) {
-      encabezado("MENU DE ADMINISTRADOR");
-      cout << "  [1] Gestion de docentes (buscar, insertar, eliminar, imprimir)\n"
-           << "  [2] Gestion de NRC (buscar, insertar, eliminar, imprimir)\n"
-           << "  [3] Asignar docente a un NRC\n"
-           << "  [4] Agregar horario a un NRC\n"
-           << "  [5] Reporte de asistencia\n"
-           << "  [6] Formatear informacion\n"
-           << "  [7] Cargar datos de ejemplo\n"
-           << "  [8] Ver tabla hash de asistencia\n"
-           << "  [9] Rutas desde el DCCO a todos los bloques\n"
-           << "  [0] Volver\n\n";
+      limpiarPantalla();
+      dibujarMarco("MENU DE ADMINISTRADOR");
+      dibujarSeccion("GESTION");
+      dibujarOpcion(1, "Gestion de docentes (buscar, insertar, eliminar...)");
+      dibujarOpcion(2, "Gestion de NRC (buscar, insertar, eliminar...)");
+      dibujarOpcion(3, "Asignar docente a un NRC");
+      dibujarOpcion(4, "Agregar horario a un NRC");
+      dibujarSeccion("REPORTES Y ESTRUCTURAS");
+      dibujarOpcion(5, "Reporte de asistencia");
+      dibujarOpcion(6, "Ver tabla hash de asistencia");
+      dibujarOpcion(7, "Rutas desde el DCCO a todos los bloques");
+      dibujarSeccion("DATOS");
+      dibujarOpcion(8, "Cargar datos de ejemplo");
+      dibujarOpcion(9, "Formatear informacion");
+      dibujarOpcion(0, "Volver");
+      dibujarLinea('=');
+      cout << "\n";
 
       switch (leerOpcion("  Seleccione una opcion: ", 0, 9)) {
          case 1: menuDocentes(); break;
@@ -410,10 +630,10 @@ void Menu::menuAdministrador() {
          case 3: asignarDocente(); break;
          case 4: agregarHorario(); break;
          case 5: reporteAsistencia(); break;
-         case 6: formatearInformacion(); break;
-         case 7: cargarDatosEjemplo(); break;
-         case 8: verTablaHash(); break;
-         case 9: rutasDesdeDcco(); break;
+         case 6: verTablaHash(); break;
+         case 7: rutasDesdeDcco(); break;
+         case 8: cargarDatosEjemplo(); break;
+         case 9: formatearInformacion(); break;
          case 0: return;
       }
    }
@@ -426,12 +646,12 @@ void Menu::menuAdministrador() {
 ////////////////////////////////////////////////////////////////////////
 // Pide cedula, nombres y apellidos. Cada dato se vuelve a pedir si es invalido.
 void Menu::registrarDocente() {
-   encabezado("INSERTAR DOCENTE");
+   dibujarMarco("INSERTAR DOCENTE");
    std::string cedula;
    while (true) {
       cedula = leerCedula("  Cedula: ");
       if (sistema.obtenerDocente(cedula) == nullptr) break;      // no existe: se puede usar
-      cout << "  Error: ya existe un docente registrado con la cedula " << cedula << ". Ingrese otra cedula.\n";
+      cout << "  " << colorear("Error: ya existe un docente registrado con la cedula " + cedula + ". Ingrese otra cedula.", COLOR_ROJO) << "\n";
    }
    const std::string nombres = leerTextoLetras("  Nombres: ", "Nombres", MAX_NOMBRE, "Carlos");
    const std::string apellidos = leerTextoLetras("  Apellidos: ", "Apellidos", MAX_NOMBRE, "Mendoza");
@@ -446,12 +666,12 @@ void Menu::registrarDocente() {
 ////////////////////////////////////////////////////////////////////////
 // Pide el NRC (que no debe existir) y el nombre de la materia.
 void Menu::crearCurso() {
-   encabezado("INSERTAR NRC");
+   dibujarMarco("INSERTAR NRC");
    std::string nrc;
    while (true) {
       nrc = leerNrc("  NRC: ");
       if (sistema.obtenerCurso(nrc) == nullptr) break;           // no existe: se puede usar
-      cout << "  Error: ya existe un curso con el NRC " << nrc << ". Ingrese otro NRC.\n";
+      cout << "  " << colorear("Error: ya existe un curso con el NRC " + nrc + ". Ingrese otro NRC.", COLOR_ROJO) << "\n";
    }
    const std::string materia = leerTextoLetras("  Materia: ", "Materia", MAX_MATERIA, "Estructura de Datos");
    const std::string bloque = pedirLugar("Bloque donde se dicta", "Sin bloque");
@@ -498,8 +718,7 @@ const Curso* Menu::pedirCurso(std::string& nrc) {
    nrc = leerNrc("  NRC: ");
    const Curso* curso = sistema.obtenerCurso(nrc);
    if (curso == nullptr) {
-      cout << "\n  [ERROR] No existe un curso con el NRC " << nrc
-           << ". Ingrese un NRC registrado (use Gestion de NRC > Imprimir para verlos).\n";
+      mostrarError("No existe un curso con el NRC " + nrc + ". Ingrese un NRC registrado (use Gestion de NRC > Imprimir para verlos).");
       pausar();
    }
    return curso;
@@ -512,7 +731,7 @@ const Curso* Menu::pedirCurso(std::string& nrc) {
 ////////////////////////////////////////////////////////////////////////
 // Asigna un docente a un NRC. Si el curso ya tenia otro docente, pide confirmacion.
 void Menu::asignarDocente() {
-   encabezado("ASIGNAR DOCENTE A UN NRC");
+   dibujarMarco("ASIGNAR DOCENTE A UN NRC");
    std::string nrc;
    const Curso* curso = pedirCurso(nrc);
    if (curso == nullptr) return;
@@ -520,8 +739,7 @@ void Menu::asignarDocente() {
    const std::string cedula = leerCedula("  Cedula del docente: ");
 
    if (sistema.obtenerDocente(cedula) == nullptr) {
-      cout << "\n  [ERROR] No existe un docente con la cedula " << cedula
-           << ". Ingrese una cedula registrada (use Gestion de docentes > Imprimir) o registrelo primero.\n";
+      mostrarError("No existe un docente con la cedula " + cedula + ". Ingrese una cedula registrada (use Gestion de docentes > Imprimir) o registrelo primero.");
       pausar();
       return;
    }
@@ -547,7 +765,7 @@ void Menu::asignarDocente() {
 ////////////////////////////////////////////////////////////////////////
 // Pide un NRC, un dia (1 a 5, de lunes a viernes) y una franja (1 a 7) y agrega ese horario al curso.
 void Menu::agregarHorario() {
-   encabezado("AGREGAR HORARIO A UN NRC");
+   dibujarMarco("AGREGAR HORARIO A UN NRC");
    std::string nrc;
    const Curso* curso = pedirCurso(nrc);
    if (curso == nullptr) return;
@@ -568,7 +786,7 @@ void Menu::agregarHorario() {
 ////////////////////////////////////////////////////////////////////////
 // Muestra una tabla con cada docente y los NRC que dicta.
 void Menu::listarDocentes() const {
-   encabezado("IMPRIMIR DOCENTES");
+   dibujarMarco("IMPRIMIR DOCENTES");
    if (sistema.getDocentes().estaVacia()) {
       cout << "  No hay docentes registrados. Use la opcion Insertar docente.\n";
    } else {
@@ -611,14 +829,16 @@ void Menu::mostrarFila(const RegistroAsistencia* r) const {
 // Muestra todos los registros recorriendo la lista hacia adelante (antiguo a reciente)
 // o hacia atras (reciente a antiguo), segun lo que elija el usuario.
 void Menu::reporteAsistencia() const {
-   encabezado("REPORTE DE ASISTENCIA");
+   dibujarMarco("REPORTE DE ASISTENCIA");
    if (sistema.getRegistros().estaVacia()) {
       cout << "  Aun no hay registros de asistencia.\n";
       pausar();
       return;
    }
-   cout << "  [1] Del mas antiguo al mas reciente\n"
-        << "  [2] Del mas reciente al mas antiguo\n\n";
+   dibujarOpcion(1, "Del mas antiguo al mas reciente");
+   dibujarOpcion(2, "Del mas reciente al mas antiguo");
+   dibujarLinea('=');
+   cout << "\n";
    const int orden = leerOpcion("  Recorrido: ", 1, 2);
 
    cout << "\n  " << std::left << std::setw(12) << "Fecha" << std::setw(8) << "NRC" << std::setw(22) << "Docente"
@@ -646,7 +866,7 @@ void Menu::reporteAsistencia() const {
 // Muestra cada indice de la tabla hash con sus cedulas (y cuantos registros tiene cada
 // una) y el numero de colisiones. Al final, el total de colisiones y de cubetas usadas.
 void Menu::verTablaHash() const {
-   encabezado("TABLA HASH DE ASISTENCIA (por cedula)");
+   dibujarMarco("TABLA HASH DE ASISTENCIA (por cedula)");
    cout << "  Tamanio: " << TAMANIO_HASH << " cubetas. Funcion: h = (h * 37 + digito) % " << TAMANIO_HASH << "\n\n"
         << "  " << std::left << std::setw(8) << "Indice" << std::setw(11) << "Colision." << "Cedulas (registros)\n";
    int usadas = 0, colisiones = 0, registros = 0;
@@ -672,9 +892,9 @@ void Menu::verTablaHash() const {
 // Calcula Dijkstra desde el DCCO y muestra la ruta mas corta a cada lugar del campus,
 // y cuantos NRC se dictan en cada uno.
 void Menu::rutasDesdeDcco() {
-   encabezado("RUTAS DESDE EL DCCO");
+   dibujarMarco("RUTAS DESDE EL DCCO");
    if (!sistema.dijkstra(VERTICE_ORIGEN)) {
-      cout << "  [ERROR] " << sistema.getMensaje() << "\n";
+      mostrarError(sistema.getMensaje());
       pausar();
       return;
    }
@@ -775,13 +995,16 @@ void Menu::mostrarCurso(const Curso* curso) const {
 // Submenu de docentes: buscar, insertar, eliminar, imprimir y modificar.
 void Menu::menuDocentes() {
    while (true) {
-      encabezado("GESTION DE DOCENTES");
-      cout << "  [1] Buscar docente\n"
-           << "  [2] Insertar docente\n"
-           << "  [3] Eliminar docente\n"
-           << "  [4] Imprimir docentes\n"
-           << "  [5] Modificar docente\n"
-           << "  [0] Volver\n\n";
+      limpiarPantalla();
+      dibujarMarco("GESTION DE DOCENTES");
+      dibujarOpcion(1, "Buscar docente");
+      dibujarOpcion(2, "Insertar docente");
+      dibujarOpcion(3, "Eliminar docente");
+      dibujarOpcion(4, "Imprimir docentes");
+      dibujarOpcion(5, "Modificar docente");
+      dibujarOpcion(0, "Volver");
+      dibujarLinea('=');
+      cout << "\n";
 
       switch (leerOpcion("  Seleccione una opcion: ", 0, 5)) {
          case 1: buscarDocente(); break;
@@ -801,7 +1024,7 @@ void Menu::menuDocentes() {
 ////////////////////////////////////////////////////////////////////////
 // BUSCAR: pide una cedula y muestra los datos del docente si existe.
 void Menu::buscarDocente() {
-   encabezado("BUSCAR DOCENTE");
+   dibujarMarco("BUSCAR DOCENTE");
    if (sistema.getDocentes().estaVacia()) {
       cout << "  No hay docentes registrados. Use la opcion Insertar docente.\n";
       pausar();
@@ -812,8 +1035,7 @@ void Menu::buscarDocente() {
    const Docente* docente = sistema.buscarEnArbol(cedula, comparaciones);   // busca en el arbol
    ultimaCedulaBuscada = cedula;
    if (docente == nullptr) {
-      cout << "\n  [ERROR] No existe un docente con la cedula " << cedula
-           << ". Ingrese una cedula registrada (use la opcion Imprimir docentes para verlas).\n";
+      mostrarError("No existe un docente con la cedula " + cedula + ". Ingrese una cedula registrada (use la opcion Imprimir docentes para verlas).");
    } else {
       cout << "\n  Docente encontrado:\n";
       mostrarDocente(docente);
@@ -829,7 +1051,7 @@ void Menu::buscarDocente() {
 ////////////////////////////////////////////////////////////////////////
 // ELIMINAR: muestra el docente y lo que se perderia, y pide confirmacion (s/n).
 void Menu::eliminarDocente() {
-   encabezado("ELIMINAR DOCENTE");
+   dibujarMarco("ELIMINAR DOCENTE");
    if (sistema.getDocentes().estaVacia()) {
       cout << "  No hay docentes registrados. No hay nada que eliminar.\n";
       pausar();
@@ -838,8 +1060,7 @@ void Menu::eliminarDocente() {
    const std::string cedula = leerCedula("  Cedula del docente a eliminar: ");
    const Docente* docente = sistema.obtenerDocente(cedula);
    if (docente == nullptr) {
-      cout << "\n  [ERROR] No existe un docente con la cedula " << cedula
-           << ". Ingrese una cedula registrada (use la opcion Imprimir docentes para verlas).\n";
+      mostrarError("No existe un docente con la cedula " + cedula + ". Ingrese una cedula registrada (use la opcion Imprimir docentes para verlas).");
       pausar();
       return;
    }
@@ -864,11 +1085,11 @@ void Menu::eliminarDocente() {
 ////////////////////////////////////////////////////////////////////////
 // MODIFICAR: pide la cedula (la clave no cambia) y los nuevos nombres y apellidos.
 void Menu::modificarDocente() {
-   encabezado("MODIFICAR DOCENTE");
+   dibujarMarco("MODIFICAR DOCENTE");
    const std::string cedula = leerCedula("  Cedula del docente a modificar: ");
    const Docente* docente = sistema.obtenerDocente(cedula);
    if (docente == nullptr) {
-      cout << "\n  [ERROR] No existe un docente con la cedula " << cedula << ".\n";
+      mostrarError("No existe un docente con la cedula " + cedula + ".");
       pausar();
       return;
    }
@@ -891,13 +1112,16 @@ void Menu::modificarDocente() {
 // Submenu de NRC: buscar, insertar, eliminar, imprimir y modificar.
 void Menu::menuCursos() {
    while (true) {
-      encabezado("GESTION DE NRC");
-      cout << "  [1] Buscar NRC\n"
-           << "  [2] Insertar NRC\n"
-           << "  [3] Eliminar NRC\n"
-           << "  [4] Imprimir NRC\n"
-           << "  [5] Modificar NRC (materia y bloque)\n"
-           << "  [0] Volver\n\n";
+      limpiarPantalla();
+      dibujarMarco("GESTION DE NRC");
+      dibujarOpcion(1, "Buscar NRC");
+      dibujarOpcion(2, "Insertar NRC");
+      dibujarOpcion(3, "Eliminar NRC");
+      dibujarOpcion(4, "Imprimir NRC");
+      dibujarOpcion(5, "Modificar NRC (materia y bloque)");
+      dibujarOpcion(0, "Volver");
+      dibujarLinea('=');
+      cout << "\n";
 
       switch (leerOpcion("  Seleccione una opcion: ", 0, 5)) {
          case 1: buscarCurso(); break;
@@ -917,7 +1141,7 @@ void Menu::menuCursos() {
 ////////////////////////////////////////////////////////////////////////
 // BUSCAR: pide un NRC y muestra los datos del curso si existe.
 void Menu::buscarCurso() {
-   encabezado("BUSCAR NRC");
+   dibujarMarco("BUSCAR NRC");
    if (sistema.getCursos().estaVacia()) {
       cout << "  No hay NRC registrados. Use la opcion Insertar NRC.\n";
       pausar();
@@ -926,8 +1150,7 @@ void Menu::buscarCurso() {
    const std::string nrc = leerNrc("  NRC a buscar: ");
    const Curso* curso = sistema.obtenerCurso(nrc);
    if (curso == nullptr) {
-      cout << "\n  [ERROR] No existe un curso con el NRC " << nrc
-           << ". Ingrese un NRC registrado (use la opcion Imprimir NRC para verlos).\n";
+      mostrarError("No existe un curso con el NRC " + nrc + ". Ingrese un NRC registrado (use la opcion Imprimir NRC para verlos).");
    } else {
       cout << "\n  NRC encontrado:\n";
       mostrarCurso(curso);
@@ -942,7 +1165,7 @@ void Menu::buscarCurso() {
 ////////////////////////////////////////////////////////////////////////
 // ELIMINAR: muestra el curso y lo que se perderia, y pide confirmacion (s/n).
 void Menu::eliminarCurso() {
-   encabezado("ELIMINAR NRC");
+   dibujarMarco("ELIMINAR NRC");
    if (sistema.getCursos().estaVacia()) {
       cout << "  No hay NRC registrados. No hay nada que eliminar.\n";
       pausar();
@@ -951,8 +1174,7 @@ void Menu::eliminarCurso() {
    const std::string nrc = leerNrc("  NRC a eliminar: ");
    const Curso* curso = sistema.obtenerCurso(nrc);
    if (curso == nullptr) {
-      cout << "\n  [ERROR] No existe un curso con el NRC " << nrc
-           << ". Ingrese un NRC registrado (use la opcion Imprimir NRC para verlos).\n";
+      mostrarError("No existe un curso con el NRC " + nrc + ". Ingrese un NRC registrado (use la opcion Imprimir NRC para verlos).");
       pausar();
       return;
    }
@@ -977,7 +1199,7 @@ void Menu::eliminarCurso() {
 ////////////////////////////////////////////////////////////////////////
 // IMPRIMIR: tabla con todos los NRC, su materia, su docente y sus horarios.
 void Menu::listarCursos() const {
-   encabezado("IMPRIMIR NRC");
+   dibujarMarco("IMPRIMIR NRC");
    if (sistema.getCursos().estaVacia()) {
       cout << "  No hay NRC registrados. Use la opcion Insertar NRC.\n";
    } else {
@@ -1010,7 +1232,7 @@ void Menu::listarCursos() const {
 ////////////////////////////////////////////////////////////////////////
 // MODIFICAR: cambia la materia y el bloque del campus de un NRC (el NRC no cambia).
 void Menu::modificarCurso() {
-   encabezado("MODIFICAR NRC");
+   dibujarMarco("MODIFICAR NRC");
    std::string nrc;
    const Curso* curso = pedirCurso(nrc);
    if (curso == nullptr) return;
@@ -1030,17 +1252,17 @@ void Menu::modificarCurso() {
 ////////////////////////////////////////////////////////////////////////
 // Borra todos los datos si el usuario escribe exactamente "delete".
 void Menu::formatearInformacion() {
-   encabezado("FORMATEAR INFORMACION");
+   dibujarMarco("FORMATEAR INFORMACION");
    cout << "  Esta opcion borrara de forma irreversible TODA la informacion:\n"
         << "  docentes, NRC's, horarios y registros de asistencia.\n"
         << "  Si esta seguro/a de ejecutar la opcion ingrese la palabra \"delete\"\n\n";
    const std::string confirmacion = leerTexto("  Confirmacion: ");
    if (confirmacion != "delete") {
-      cout << "\n  Para confirmar debe escribir exactamente la palabra delete (en minusculas). Operacion cancelada.\n";
+      mostrarError("Para confirmar debe escribir exactamente la palabra delete (en minusculas). Operacion cancelada.");
    } else if (sistema.formatear()) {
-      cout << "\n  [OK] Informacion formateada y archivo eliminado.\n";
+      mostrarExito("Informacion formateada y archivo eliminado.");
    } else {
-      cout << "\n  [OK] Memoria vaciada. El archivo no existia o no se pudo eliminar.\n";
+      mostrarExito("Memoria vaciada. El archivo no existia o no se pudo eliminar.");
    }
    pausar();
 }
@@ -1072,7 +1294,7 @@ void Menu::contarResultado(bool exito, int& correctos, int& omitidos) {
 // Carga 8 docentes, 3 cursos y sus horarios para poder probar el sistema.
 // Si algo ya existia o falla, se informa en lugar de decir que todo salio bien.
 void Menu::cargarDatosEjemplo() {
-   encabezado("DATOS DE EJEMPLO");
+   dibujarMarco("DATOS DE EJEMPLO");
    int correctos = 0, omitidos = 0;
    contarResultado(sistema.registrarDocente("1710034065", "Carlos", "Mendoza"), correctos, omitidos);
    contarResultado(sistema.registrarDocente("0912345675", "Ana", "Paredes"), correctos, omitidos);
@@ -1105,7 +1327,7 @@ void Menu::cargarDatosEjemplo() {
         << "                                        NRC 16210 (Bloque B) Lunes 09:00-11:00\n"
         << "    Ana Paredes    (cedula 0912345675): NRC 15033 (Laboratorios) Lunes 07:00-09:00\n"
         << "    Y 6 docentes mas sin NRC (para ver el arbol de busqueda con varios niveles).\n"
-        << "  Tip: use la opcion 8 del menu principal para simular un lunes laborable a las 07:05\n"
+        << "  Tip: use la opcion 11 del menu principal para simular un lunes laborable a las 07:05\n"
         << "       (por ejemplo 09/11/2026; el 02/11 es feriado).\n";
    if (correctos > 0) guardarCambios();
    pausar();
