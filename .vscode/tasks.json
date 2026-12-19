@@ -48,6 +48,7 @@
             "-std=c++17",
             "-Wall",
             "-Wextra",
+            "-static",
             "-I.",
             "pruebas/Pruebas.cpp",
             "Sistema.cpp",

@@ -14,8 +14,10 @@
 // El programa termina con codigo 0 si todas las pruebas pasan y con 1 si alguna falla.
 
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
+#include <new>
 #include <string>
 #include "Entidades.h"
 #include "ListaDoble.h"
@@ -23,6 +25,30 @@
 #include "Utilidades.h"
 
 using namespace Utilidades;
+
+// ---------------------------------------------------------------------
+// Contador de memoria (solo en este programa de pruebas): se reemplazan los
+// operadores new y delete globales para contar cuantos bloques siguen sin liberar.
+// Asi se comprueba que todo lo que Sistema crea con new (docentes, nodos del arbol,
+// nodos del hash, cubetas, vertices, aristas...) se libera en su destructor.
+// ---------------------------------------------------------------------
+long long bloquesVivos = 0;
+
+void* operator new(std::size_t tamanio) {
+   void* bloque = std::malloc(tamanio > 0 ? tamanio : 1);
+   if (bloque == nullptr) throw std::bad_alloc();
+   ++bloquesVivos;
+   return bloque;
+}
+void* operator new[](std::size_t tamanio) { return operator new(tamanio); }
+void operator delete(void* bloque) noexcept {
+   if (bloque == nullptr) return;
+   --bloquesVivos;
+   std::free(bloque);
+}
+void operator delete[](void* bloque) noexcept { operator delete(bloque); }
+void operator delete(void* bloque, std::size_t) noexcept { operator delete(bloque); }
+void operator delete[](void* bloque, std::size_t) noexcept { operator delete(bloque); }
 
 // ---------------------------------------------------------------------
 // Mini sistema de pruebas: cuenta las verificaciones y muestra las que fallan.
@@ -139,13 +165,15 @@ std::string cedulaNumero(int n) {
    std::string base = "17" + std::to_string(n);
    while (base.size() < 9) base.insert(2, "0");
    int suma = 0;
-   for (int i = 0; i < 9; ++i) {
-      int d = base[i] - '0';
-      if (i % 2 == 0) {
+   int posicion = 0;
+   for (char c : base) {
+      int d = c - '0';
+      if (posicion % 2 == 0) {
          d *= 2;
          if (d > 9) d -= 9;
       }
       suma += d;
+      ++posicion;
    }
    return base + std::to_string((10 - suma % 10) % 10);
 }
@@ -1079,6 +1107,84 @@ void pruebasGrafo() {
 }
 
 // =====================================================================
+// 8f. Memoria: todo lo creado con new se libera
+// =====================================================================
+void pruebasMemoria() {
+   seccion("Memoria: sin fugas (todo lo creado con new se libera)");
+
+   const std::string CAMPUS = "pruebas_campus_tmp.txt";
+   const std::string FERIADOS = "pruebas_feriados_tmp.txt";
+   std::remove(CAMPUS.c_str());
+   std::remove(FERIADOS.c_str());
+
+   // --- Uso completo: arbol, hash, consultas, grafo, eliminar y destruir ---
+   long long sinLiberar = 0;
+   long long antes = bloquesVivos;
+   {
+      Sistema s(ARCHIVO, FERIADOS, CAMPUS);
+      s.cargarFeriados();
+      s.cargarCampus();
+      cargarBase(s);
+      for (int i = 1; i <= 40; ++i) s.registrarDocente(cedulaNumero(i), "Docente", "Prueba");
+      s.asignarBloque("14872", "Bloque D");
+      s.registrarIngreso(CARLOS, 1, 425, "09/11/2026");
+      s.registrarSalida(CARLOS, 1, 535, "09/11/2026");
+      s.registrarIngreso(ANA, 1, 425, "09/11/2026");
+      s.cerrarRegistrosVencidos("10/11/2026", 420);
+      s.consultarAsistencia(CARLOS);              // deja una consulta guardada (cadena de NodoHash)
+      std::string bloque;
+      s.rutaProximaClase(CARLOS, 1, 360, bloque);
+      for (int i = 1; i <= 40; i += 3) s.eliminarDocente(cedulaNumero(i));   // hojas y nodos internos
+      s.guardar();
+   }
+   sinLiberar = bloquesVivos - antes;     // se calcula antes de crear el texto de la verificacion
+   verificarIgual(0, static_cast<int>(sinLiberar), "al destruir el Sistema no queda memoria sin liberar");
+
+   // --- Cargar desde archivo y destruir con todo lleno ---
+   antes = bloquesVivos;
+   {
+      Sistema s(ARCHIVO, FERIADOS, CAMPUS);
+      s.cargar();
+      s.cargarFeriados();
+      s.cargarCampus();
+      s.consultarAsistencia(ANA);
+   }
+   sinLiberar = bloquesVivos - antes;     // se calcula antes de crear el texto de la verificacion
+   verificarIgual(0, static_cast<int>(sinLiberar), "cargar archivos y destruir: sin fugas");
+
+   // --- Formatear libera arbol, hash y consulta; el destructor libera el resto ---
+   antes = bloquesVivos;
+   {
+      Sistema s(ARCHIVO, FERIADOS, CAMPUS);
+      s.cargar();
+      s.consultarAsistencia(CARLOS);
+      s.formatear();
+      verificar(s.getRaizArbol() == nullptr && s.getConsulta() == nullptr, "formatear vacia arbol y consulta");
+      cargarBase(s);
+   }
+   sinLiberar = bloquesVivos - antes;     // se calcula antes de crear el texto de la verificacion
+   verificarIgual(0, static_cast<int>(sinLiberar), "formatear y volver a usar: sin fugas");
+
+   // --- Volver a cargar el campus y los feriados no acumula memoria ---
+   antes = bloquesVivos;
+   {
+      Sistema s(ARCHIVO, FERIADOS, CAMPUS);
+      for (int i = 0; i < 5; ++i) {
+         s.cargarCampus();
+         s.cargarFeriados();
+         s.dijkstra(VERTICE_ORIGEN);
+      }
+   }
+   sinLiberar = bloquesVivos - antes;     // se calcula antes de crear el texto de la verificacion
+   verificarIgual(0, static_cast<int>(sinLiberar), "recargar campus y feriados: sin fugas");
+
+   std::remove(CAMPUS.c_str());
+   std::remove(FERIADOS.c_str());
+   std::remove(ARCHIVO.c_str());
+   cerrarSeccion();
+}
+
+// =====================================================================
 // 9. Sistema: eliminar docentes y cursos
 // =====================================================================
 void pruebasSistemaEliminar() {
@@ -1245,6 +1351,7 @@ int main() {
    pruebasArbol();
    pruebasHash();
    pruebasGrafo();
+   pruebasMemoria();
    pruebasSistemaEliminar();
    pruebasSistemaArchivo();
 
