@@ -5,6 +5,7 @@
  ***********************************************************************/
 
 #include "Menu.h"
+#include "Graficos.h"
 #include <iomanip>
 #include <iostream>
 
@@ -125,19 +126,23 @@ void Menu::ejecutar() {
            << "  [4] Buscar docente por cedula (arbol binario)\n"
            << "  [5] Consultar asistencia de un docente (tabla hash)\n"
            << "  [6] Consultar asistencia de un docente en un rango de fechas\n"
-           << "  [7] Menu de administrador\n"
-           << "  [8] Simular fecha y hora (para pruebas)\n"
+           << "  [7] Ver arbol grafico (raylib)\n"
+           << "  [8] Ver grafo / ruta grafica (raylib)\n"
+           << "  [9] Menu de administrador\n"
+           << "  [10] Simular fecha y hora (para pruebas)\n"
            << "  [0] Salir\n\n";
 
-      switch (leerOpcion("  Seleccione una opcion: ", 0, 8)) {
+      switch (leerOpcion("  Seleccione una opcion: ", 0, 10)) {
          case 1: registrarMarca(true); break;
          case 2: registrarMarca(false); break;
          case 3: rutaProximaClase(); break;
          case 4: buscarDocenteArbol(); break;
          case 5: consultarAsistencia(false); break;
          case 6: consultarAsistencia(true); break;
-         case 7: menuAdministrador(); break;
-         case 8: simularFechaHora(); break;
+         case 7: verArbolGrafico(); break;
+         case 8: verGrafoGrafico(); break;
+         case 9: menuAdministrador(); break;
+         case 10: simularFechaHora(); break;
          case 0: cout << "\nHasta luego.\n"; return;
       }
    }
@@ -331,6 +336,52 @@ void Menu::rutaProximaClase() {
    pausar();
 }
 
+////////////////////////////////////////////////////////////////////////
+// Name:       Menu::verArbolGrafico()
+// Purpose:    Implementation of Menu::verArbolGrafico()
+// Return:     void
+////////////////////////////////////////////////////////////////////////
+// Abre la ventana de raylib con el arbol. Pide una cedula para resaltar su camino
+// (ENTER = la ultima buscada). Al cerrar la ventana se vuelve a este menu.
+void Menu::verArbolGrafico() {
+   encabezado("VER ARBOL GRAFICO");
+   if (!ultimaCedulaBuscada.empty()) cout << "  Ultima cedula buscada: " << ultimaCedulaBuscada << "\n";
+   std::string cedula = leerTexto("  Cedula a resaltar (ENTER = la ultima buscada, 0 = ninguna): ");
+   if (cedula.empty()) cedula = ultimaCedulaBuscada;
+   else if (cedula == "0") cedula.clear();
+   else if (!motivoCedulaInvalida(cedula).empty()) {
+      cout << "  Error: " << motivoCedulaInvalida(cedula) << "\n  Se mostrara el arbol sin resaltar.\n";
+      cedula.clear();
+   }
+   if (!cedula.empty()) ultimaCedulaBuscada = cedula;
+   cout << "\n  Abriendo la ventana... (ESC o cerrarla para volver)\n";
+   Graficos::mostrarArbol(sistema.getRaizArbol(), cedula);
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Menu::verGrafoGrafico()
+// Purpose:    Implementation of Menu::verGrafoGrafico()
+// Return:     void
+////////////////////////////////////////////////////////////////////////
+// Calcula Dijkstra desde el DCCO y abre la ventana de raylib con el grafo. Pide el
+// lugar cuyo camino mas corto se resalta (0 = solo distancias).
+void Menu::verGrafoGrafico() {
+   encabezado("VER GRAFO / RUTA GRAFICA");
+   if (!sistema.dijkstra(VERTICE_ORIGEN)) {
+      cout << "  [ERROR] " << sistema.getMensaje() << "\n";
+      pausar();
+      return;
+   }
+   if (!ultimoDestino.empty()) cout << "  Ultimo destino calculado: " << ultimoDestino << "\n";
+   const std::string destino = pedirLugar("Lugar a resaltar (ruta desde el DCCO)", "Ninguno: solo distancias");
+   if (!destino.empty()) {
+      ultimoDestino = destino;
+      cout << "\n  Ruta: " << sistema.caminoA(destino) << "\n";
+   }
+   cout << "\n  Abriendo la ventana... (ESC o cerrarla para volver)\n";
+   Graficos::mostrarGrafo(sistema.getVertices(), destino);
+}
+
 // ---------------------------------------------------------------- administrador
 
 ////////////////////////////////////////////////////////////////////////
@@ -403,7 +454,7 @@ void Menu::crearCurso() {
       cout << "  Error: ya existe un curso con el NRC " << nrc << ". Ingrese otro NRC.\n";
    }
    const std::string materia = leerTextoLetras("  Materia: ", "Materia", MAX_MATERIA, "Estructura de Datos");
-   const std::string bloque = pedirBloque();
+   const std::string bloque = pedirLugar("Bloque donde se dicta", "Sin bloque");
    if (sistema.crearCurso(nrc, materia) && !bloque.empty()) sistema.asignarBloque(nrc, bloque);
    const bool exito = sistema.obtenerCurso(nrc) != nullptr;
    if (exito) mostrarCurso(sistema.obtenerCurso(nrc));
@@ -412,21 +463,24 @@ void Menu::crearCurso() {
 }
 
 ////////////////////////////////////////////////////////////////////////
-// Name:       Menu::pedirBloque()
-// Purpose:    Implementation of Menu::pedirBloque()
+// Name:       Menu::pedirLugar(titulo, ninguno)
+// Purpose:    Implementation of Menu::pedirLugar()
+// Parameters:
+// - titulo
+// - ninguno
 // Return:     std::string
 ////////////////////////////////////////////////////////////////////////
-// Muestra los lugares del campus numerados y pide uno. 0 = sin bloque.
-std::string Menu::pedirBloque() {
+// Muestra los lugares del campus numerados y pide uno. La opcion 0 ("ninguno") devuelve "".
+std::string Menu::pedirLugar(const char* titulo, const char* ninguno) {
    if (sistema.getVertices() == nullptr) {
-      cout << "  (No hay mapa del campus cargado: el NRC quedara sin bloque.)\n";
+      cout << "  (No hay mapa del campus cargado.)\n";
       return "";
    }
-   cout << "\n  Bloque donde se dicta:\n  [0] Sin bloque\n";
+   cout << "\n  " << titulo << ":\n  [0] " << ninguno << "\n";
    int cantidad = 0;
    for (const Vertice* v = sistema.getVertices(); v != nullptr; v = v->getSiguiente())
       cout << "  [" << ++cantidad << "] " << v->getNombre() << "\n";
-   const int opcion = leerOpcion("  Bloque: ", 0, cantidad);
+   const int opcion = leerOpcion("  Opcion: ", 0, cantidad);
    const Vertice* v = sistema.getVertices();
    for (int i = 1; v != nullptr && i < opcion; ++i) v = v->getSiguiente();
    return (opcion == 0 || v == nullptr) ? "" : v->getNombre();
@@ -964,7 +1018,7 @@ void Menu::modificarCurso() {
    mostrarCurso(curso);
    cout << "\n";
    const std::string materia = leerTextoLetras("  Nueva materia: ", "Materia", MAX_MATERIA, "Estructura de Datos");
-   const std::string bloque = pedirBloque();
+   const std::string bloque = pedirLugar("Bloque donde se dicta", "Sin bloque");
    mostrarResultado(sistema.modificarCurso(nrc, materia, bloque));
    pausar();
 }

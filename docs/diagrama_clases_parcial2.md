@@ -49,7 +49,7 @@ classDiagram
         -string estadoDelDia() (nuevo)
         -void modificarDocente() (nuevo)
         -void modificarCurso() (nuevo)
-        -string pedirBloque() (nuevo)
+        -string pedirLugar(string titulo, string ninguno) (nuevo)
         -void buscarDocenteArbol() (nuevo)
         -void imprimirArbol(NodoArbol* nodo, int nivel, string camino) (nuevo)
         -void consultarAsistencia(bool conRango) (nuevo)

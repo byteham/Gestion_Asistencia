@@ -46,6 +46,8 @@ private:
    void consultarAsistencia(bool conRango);                         // CONSULTA en la tabla hash
    void mostrarConsulta() const;                                    // tabla y resumen del resultado
    void rutaProximaClase();                                         // Dijkstra desde el DCCO
+   void verArbolGrafico();                                          // ventana de raylib
+   void verGrafoGrafico();                                          // ventana de raylib
 
    // Menu de administrador
    void menuAdministrador();
@@ -72,7 +74,7 @@ private:
    void eliminarCurso();
    void listarCursos() const;        // imprimir
    void modificarCurso();
-   std::string pedirBloque();        // elige un lugar del campus ("" = sin bloque)
+   std::string pedirLugar(const char* titulo, const char* ninguno);   // lugar del campus ("" = ninguno)
 };
 
 #endif

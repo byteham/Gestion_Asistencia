@@ -1,0 +1,72 @@
+{
+   // Tareas de compilacion con g++ (MinGW-w64 de MSYS2) y raylib.
+   // raylib esta instalado con el instalador oficial en C:/raylib; si se instala con
+   // pacman (mingw-w64-x86_64-raylib) se pueden quitar los argumentos -I y -L.
+   // Ctrl+Shift+B ejecuta la tarea por defecto ("Compilar programa").
+   "version": "2.0.0",
+   "tasks": [
+      {
+         "label": "Compilar programa",
+         "type": "process",
+         "command": "g++",
+         "args": [
+            "-std=c++17",
+            "-Wall",
+            "-Wextra",
+            "main.cpp",
+            "Menu.cpp",
+            "Sistema.cpp",
+            "Utilidades.cpp",
+            "Graficos.cpp",
+            "-o",
+            "asistencia.exe",
+            "-IC:/raylib/raylib/src",
+            "-LC:/raylib/raylib/src",
+            "-lraylib",
+            "-lopengl32",
+            "-lgdi32",
+            "-lwinmm"
+         ],
+         "options": { "cwd": "${workspaceFolder}" },
+         "problemMatcher": ["$gcc"],
+         "group": { "kind": "build", "isDefault": true }
+      },
+      {
+         "label": "Ejecutar programa",
+         "type": "process",
+         "command": "${workspaceFolder}/asistencia.exe",
+         "options": { "cwd": "${workspaceFolder}" },
+         "dependsOn": "Compilar programa",
+         "presentation": { "focus": true, "panel": "dedicated" },
+         "problemMatcher": []
+      },
+      {
+         "label": "Compilar pruebas",
+         "type": "process",
+         "command": "g++",
+         "args": [
+            "-std=c++17",
+            "-Wall",
+            "-Wextra",
+            "-I.",
+            "pruebas/Pruebas.cpp",
+            "Sistema.cpp",
+            "Utilidades.cpp",
+            "-o",
+            "pruebas/pruebas.exe"
+         ],
+         "options": { "cwd": "${workspaceFolder}" },
+         "problemMatcher": ["$gcc"],
+         "group": "build"
+      },
+      {
+         "label": "Ejecutar pruebas",
+         "type": "process",
+         "command": "${workspaceFolder}/pruebas/pruebas.exe",
+         "options": { "cwd": "${workspaceFolder}" },
+         "dependsOn": "Compilar pruebas",
+         "group": { "kind": "test", "isDefault": true },
+         "problemMatcher": []
+      }
+   ]
+}
