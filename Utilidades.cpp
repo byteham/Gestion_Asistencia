@@ -12,11 +12,26 @@
 #include <cstdlib>
 #include <ctime>
 #include <iostream>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN          // solo lo basico de windows.h (para SetConsoleMode)
+#ifndef NOMINMAX
+#define NOMINMAX                     // evita que windows.h defina las macros min y max
+#endif
+#include <windows.h>
+#endif
 
 namespace Utilidades {
 
 // Funciones auxiliares privadas de este archivo (no se declaran en el .h).
 namespace {
+
+bool coloresActivos = false;          // true cuando activarColores() tuvo exito
+
+// Muestra en rojo un error al leer un dato del teclado.
+void mostrarErrorLectura(const std::string& texto) {
+   std::cout << "  " << colorear("Error: " + texto, COLOR_ROJO) << "\n";
+}
+
 
 // true si el caracter es un digito '0'..'9'.
 bool esDigito(char c) { return c >= '0' && c <= '9'; }
@@ -340,6 +355,69 @@ int diaDeLaSemana(const std::string& fecha) {
    return f.tm_wday;                                          // mktime completa el dia de la semana
 }
 
+////////////////////////////////////////////////////////////////////////
+// Name:       Utilidades::fechaAEntero(fecha)
+// Purpose:    Implementation of Utilidades::fechaAEntero()
+// Parameters:
+// - fecha
+// Return:     int
+////////////////////////////////////////////////////////////////////////
+// Convierte una fecha dd/mm/aaaa ya validada en el entero aaaammdd ("05/11/2026" -> 20261105).
+// Asi dos fechas se comparan con < y > (la mas antigua es la menor). 0 si no es valida.
+int fechaAEntero(const std::string& fecha) {
+   if (!validarFecha(fecha)) return 0;
+   return std::stoi(fecha.substr(6, 4)) * 10000 + std::stoi(fecha.substr(3, 2)) * 100 +
+          std::stoi(fecha.substr(0, 2));
+}
+
+// ------------------------------------------------------------------ colores
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Utilidades::activarColores()
+// Purpose:    Implementation of Utilidades::activarColores()
+// Return:     bool
+////////////////////////////////////////////////////////////////////////
+// En Windows hay que pedir a la consola que interprete las secuencias ANSI
+// (ENABLE_VIRTUAL_TERMINAL_PROCESSING). Si la salida no es una consola (por ejemplo
+// esta redirigida a un archivo) GetConsoleMode falla y no se usan colores.
+bool activarColores() {
+   coloresActivos = false;
+   if (!USAR_COLORES) return false;
+#ifdef _WIN32
+   HANDLE consola = GetStdHandle(STD_OUTPUT_HANDLE);
+   DWORD modo = 0;
+   if (consola == INVALID_HANDLE_VALUE || !GetConsoleMode(consola, &modo)) return false;
+   if (!SetConsoleMode(consola, modo | ENABLE_VIRTUAL_TERMINAL_PROCESSING)) return false;
+#endif
+   coloresActivos = true;
+   return true;
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Utilidades::colorear(texto, color)
+// Purpose:    Implementation of Utilidades::colorear()
+// Parameters:
+// - texto
+// - color
+// Return:     std::string
+////////////////////////////////////////////////////////////////////////
+// Envuelve el texto en el codigo de color y lo cierra con COLOR_NORMAL.
+std::string colorear(const std::string& texto, const char* color) {
+   if (!coloresActivos) return texto;
+   return std::string(color) + texto + COLOR_NORMAL;
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Utilidades::limpiarPantalla()
+// Purpose:    Implementation of Utilidades::limpiarPantalla()
+// Return:     void
+////////////////////////////////////////////////////////////////////////
+// Borra la pantalla y lleva el cursor arriba (codigos ANSI). Sin colores no hace nada,
+// asi la salida redirigida a un archivo queda completa.
+void limpiarPantalla() {
+   if (coloresActivos) std::cout << "\033[2J\033[H";
+}
+
 // ------------------------------------------------------------------ reloj
 
 ////////////////////////////////////////////////////////////////////////
@@ -403,15 +481,15 @@ int leerOpcion(const char* mensaje, int minimo, int maximo) {
    while (true) {
       std::string texto = leerTexto(mensaje);
       if (texto.empty()) {
-         std::cout << "  Error: no ingreso nada. " << indicacion << "\n";
+         mostrarErrorLectura("no ingreso nada. " + indicacion);
       } else if (!soloNumeros(texto)) {
-         std::cout << "  Error: solo se permiten numeros, sin letras, espacios ni simbolos. " << indicacion << "\n";
+         mostrarErrorLectura("solo se permiten numeros, sin letras, espacios ni simbolos. " + indicacion);
       } else if (texto.size() > 4) {
-         std::cout << "  Error: el numero ingresado es demasiado largo. " << indicacion << "\n";   // evita desbordar el int
+         mostrarErrorLectura("el numero ingresado es demasiado largo. " + indicacion);   // evita desbordar el int
       } else {
          int valor = std::stoi(texto);
          if (valor >= minimo && valor <= maximo) return valor;
-         std::cout << "  Error: la opcion " << valor << " no existe. " << indicacion << "\n";
+         mostrarErrorLectura("la opcion " + std::to_string(valor) + " no existe. " + indicacion);
       }
    }
 }
@@ -429,7 +507,7 @@ std::string leerCedula(const char* mensaje) {
       std::string texto = leerTexto(mensaje);
       std::string motivo = motivoCedulaInvalida(texto);
       if (motivo.empty()) return texto;
-      std::cout << "  Error: " << motivo << "\n";
+      mostrarErrorLectura(motivo);
    }
 }
 
@@ -446,7 +524,7 @@ std::string leerNrc(const char* mensaje) {
       std::string texto = leerTexto(mensaje);
       std::string motivo = motivoNrcInvalido(texto);
       if (motivo.empty()) return texto;
-      std::cout << "  Error: " << motivo << "\n";
+      mostrarErrorLectura(motivo);
    }
 }
 
@@ -466,7 +544,7 @@ std::string leerTextoLetras(const char* mensaje, const std::string& campo, int m
       std::string texto = leerTexto(mensaje);
       std::string motivo = motivoTextoInvalido(texto, campo, maximo, ejemplo);
       if (motivo.empty()) return texto;
-      std::cout << "  Error: " << motivo << "\n";
+      mostrarErrorLectura(motivo);
    }
 }
 
@@ -483,7 +561,7 @@ int leerHora(const char* mensaje) {
       std::string texto = leerTexto(mensaje);
       std::string motivo = motivoHoraInvalida(texto);
       if (motivo.empty()) return horaAMinutos(texto);
-      std::cout << "  Error: " << motivo << "\n";
+      mostrarErrorLectura(motivo);
    }
 }
 
@@ -505,7 +583,7 @@ std::string leerFecha(const char* mensaje, int& diaSemana) {
          diaSemana = diaDeLaSemana(texto);
          return texto;
       }
-      std::cout << "  Error: " << motivo << "\n";
+      mostrarErrorLectura(motivo);
    }
 }
 
@@ -523,8 +601,8 @@ bool leerConfirmacion(const char* mensaje) {
       for (char& c : texto) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));   // a minusculas
       if (texto == "s" || texto == "si") return true;
       if (texto == "n" || texto == "no") return false;
-      if (texto.empty()) std::cout << "  Error: no ingreso nada. Responda con la letra s (si) o n (no).\n";
-      else std::cout << "  Error: respuesta no valida. Responda con la letra s (si) o n (no).\n";
+      if (texto.empty()) mostrarErrorLectura("no ingreso nada. Responda con la letra s (si) o n (no).");
+      else mostrarErrorLectura("respuesta no valida. Responda con la letra s (si) o n (no).");
    }
 }
 

@@ -14,8 +14,10 @@
 // El programa termina con codigo 0 si todas las pruebas pasan y con 1 si alguna falla.
 
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
+#include <new>
 #include <string>
 #include "Entidades.h"
 #include "ListaDoble.h"
@@ -23,6 +25,30 @@
 #include "Utilidades.h"
 
 using namespace Utilidades;
+
+// ---------------------------------------------------------------------
+// Contador de memoria (solo en este programa de pruebas): se reemplazan los
+// operadores new y delete globales para contar cuantos bloques siguen sin liberar.
+// Asi se comprueba que todo lo que Sistema crea con new (docentes, nodos del arbol,
+// nodos del hash, cubetas, vertices, aristas...) se libera en su destructor.
+// ---------------------------------------------------------------------
+long long bloquesVivos = 0;
+
+void* operator new(std::size_t tamanio) {
+   void* bloque = std::malloc(tamanio > 0 ? tamanio : 1);
+   if (bloque == nullptr) throw std::bad_alloc();
+   ++bloquesVivos;
+   return bloque;
+}
+void* operator new[](std::size_t tamanio) { return operator new(tamanio); }
+void operator delete(void* bloque) noexcept {
+   if (bloque == nullptr) return;
+   --bloquesVivos;
+   std::free(bloque);
+}
+void operator delete[](void* bloque) noexcept { operator delete(bloque); }
+void operator delete(void* bloque, std::size_t) noexcept { operator delete(bloque); }
+void operator delete[](void* bloque, std::size_t) noexcept { operator delete(bloque); }
 
 // ---------------------------------------------------------------------
 // Mini sistema de pruebas: cuenta las verificaciones y muestra las que fallan.
@@ -131,6 +157,40 @@ std::string recorridoAtras(const ListaDoble<Dato>& lista) {
    for (Nodo<Dato>* n = lista.getCola(); n != nullptr; n = n->anterior)
       texto += std::to_string(n->dato->valor) + " ";
    return texto;
+}
+
+// Arma una cedula valida "17" + n con 7 digitos + digito verificador.
+// Como todas empiezan igual, el orden de las cedulas es el mismo que el de n.
+std::string cedulaNumero(int n) {
+   std::string base = "17" + std::to_string(n);
+   while (base.size() < 9) base.insert(2, "0");
+   int suma = 0;
+   int posicion = 0;
+   for (char c : base) {
+      int d = c - '0';
+      if (posicion % 2 == 0) {
+         d *= 2;
+         if (d > 9) d -= 9;
+      }
+      suma += d;
+      ++posicion;
+   }
+   return base + std::to_string((10 - suma % 10) % 10);
+}
+
+// Recorrido inorden del arbol: "c1 c2 c3 " (debe salir ordenado por cedula).
+std::string inorden(const NodoArbol* nodo) {
+   if (nodo == nullptr) return "";
+   return inorden(nodo->getIzquierdo()) + nodo->getDocente()->getCedula() + " " + inorden(nodo->getDerecho());
+}
+
+// true si en todo el arbol la diferencia de alturas de los hijos es -1, 0 o 1 (AVL)
+// y la altura guardada en cada nodo es la real.
+bool esAvl(const Sistema& s, const NodoArbol* nodo) {
+   if (nodo == nullptr) return true;
+   const int diferencia = s.alturaArbol(nodo->getIzquierdo()) - s.alturaArbol(nodo->getDerecho());
+   return diferencia >= -1 && diferencia <= 1 && nodo->getAltura() == s.alturaArbol(nodo) &&
+          esAvl(s, nodo->getIzquierdo()) && esAvl(s, nodo->getDerecho());
 }
 
 }  // namespace
@@ -456,7 +516,8 @@ void pruebasSistemaHorarios() {
    verificar(!s.agregarHorario("14872", 1, 1), "no se repite el mismo horario");
    verificar(contiene(s.getMensaje(), "ya tiene asignado"), "mensaje de horario repetido");
    verificar(!s.agregarHorario("14872", 0, 1), "dia 0 invalido");
-   verificar(contiene(s.getMensaje(), "entre 1 (Lunes) y 6 (Sabado)"), "mensaje de dia invalido");
+   verificar(contiene(s.getMensaje(), "entre 1 (Lunes) y 5 (Viernes)"), "mensaje de dia invalido");
+   verificar(!s.agregarHorario("14872", 6, 1), "dia 6 (sabado) invalido: no hay clases");
    verificar(!s.agregarHorario("14872", 7, 1), "dia 7 invalido");
    verificar(!s.agregarHorario("14872", 1, 0), "franja 0 invalida");
    verificar(contiene(s.getMensaje(), "entre 1 y 7"), "mensaje de franja invalida");
@@ -484,7 +545,7 @@ void pruebasSistemaHorarios() {
 }
 
 // =====================================================================
-// 8. Sistema: ingreso y salida
+// 8. Sistema: ingreso y salida (las horas avanzan en orden, como en la realidad)
 // =====================================================================
 void pruebasSistemaAsistencia() {
    seccion("Sistema: registrar ingreso y salida");
@@ -503,21 +564,14 @@ void pruebasSistemaAsistencia() {
    verificar(s.registrarIngreso(ANA, 1, 435, lunes), "ingreso con atraso a las 07:15");
    verificar(contiene(s.getMensaje(), "ATRASO"), "estado ATRASO en el mensaje");
 
-   verificar(!s.registrarIngreso(CARLOS, 0, 425, lunes), "domingo: no tiene clase");
-   verificar(contiene(s.getMensaje(), "No tiene clase asignada"), "mensaje de sin clase");
-   verificar(!s.registrarIngreso(CARLOS, 2, 425, lunes), "martes: no tiene clase");
+   verificar(!s.registrarIngreso(CARLOS, 0, 425, "01/11/2026"), "domingo: no hay clases");
+   verificar(contiene(s.getMensaje(), "Error: es domingo"), "mensaje de domingo");
    verificar(!s.registrarIngreso(CARLOS, 1, 360, lunes), "06:00: fuera de horario");
    verificar(contiene(s.getMensaje(), "Fuera del horario"), "mensaje de fuera de horario");
-   verificar(!s.registrarIngreso(CARLOS, 1, 1260, lunes), "21:00: fuera de horario");
    verificar(!s.registrarIngreso(ETHAM, 1, 425, lunes), "docente no registrado");
    verificar(contiene(s.getMensaje(), "No existe un docente"), "mensaje de docente no registrado");
    verificar(!s.registrarIngreso("123", 1, 425, lunes), "cedula invalida");
    verificar(contiene(s.getMensaje(), "exactamente 10 digitos"), "mensaje de cedula invalida");
-
-   // Segunda franja de Carlos (09:00-11:00): no se puede ingresar en los ultimos 10 minutos.
-   verificar(!s.registrarIngreso(CARLOS, 1, 655, lunes), "10:55: ya es horario de salida");
-   verificar(contiene(s.getMensaje(), "horario de salida"), "mensaje de horario de salida");
-   verificar(s.registrarIngreso(CARLOS, 1, 545, lunes), "ingreso en la franja 2 a las 09:05");
 
    // --- Salida ---
    verificar(!s.registrarSalida(CARLOS, 1, 510, lunes), "08:30: todavia no es hora de salida");
@@ -526,10 +580,20 @@ void pruebasSistemaAsistencia() {
    verificar(!s.registrarSalida(CARLOS, 1, 536, lunes), "no se puede salir dos veces");
    verificar(contiene(s.getMensaje(), "Ya registro su salida"), "mensaje de salida repetida");
 
+   // Segunda franja de Carlos (09:00-11:00).
+   verificar(s.registrarIngreso(CARLOS, 1, 545, lunes), "ingreso en la franja 2 a las 09:05");
+
    Sistema otro(ARCHIVO);
    cargarBase(otro);
    verificar(!otro.registrarSalida(CARLOS, 1, 535, lunes), "salida sin ingreso previo");
    verificar(contiene(otro.getMensaje(), "No tiene un ingreso registrado"), "mensaje de salida sin ingreso");
+   // No se puede ingresar en los ultimos 10 minutos de la franja.
+   verificar(!otro.registrarIngreso(CARLOS, 1, 655, lunes), "10:55: ya es horario de salida");
+   verificar(contiene(otro.getMensaje(), "horario de salida"), "mensaje de horario de salida");
+   verificar(!otro.registrarIngreso(CARLOS, 1, 1260, lunes), "21:00: fuera de horario");
+   // Otro dia (avanza el reloj: por eso va en un sistema aparte).
+   verificar(!otro.registrarIngreso(CARLOS, 2, 425, "03/11/2026"), "martes: no tiene clase");
+   verificar(contiene(otro.getMensaje(), "No tiene clase asignada"), "mensaje de sin clase");
 
    // --- El registro guardado tiene los datos correctos ---
    const RegistroAsistencia* primero = s.getRegistros().getCabeza()->dato;
@@ -539,6 +603,584 @@ void pruebasSistemaAsistencia() {
    verificarIgual(535, primero->getHoraSalida(), "hora de salida del registro");
    verificarIgual("PUNTUAL", primero->getEstado(), "estado del registro");
 
+   cerrarSeccion();
+}
+
+// =====================================================================
+// 8b. Sistema: controles de fecha y hora (fines de semana, feriados,
+//     tolerancia de salida y bandera activo)
+// =====================================================================
+void pruebasControlesFecha() {
+   seccion("Sistema: fines de semana, feriados, tolerancia y bandera activo");
+
+   const std::string FERIADOS = "pruebas_feriados_tmp.txt";
+   const std::string lunes = "09/11/2026";        // lunes que no es feriado
+
+   // --- Fines de semana ---
+   {
+      Sistema s(ARCHIVO, FERIADOS);
+      cargarBase(s);
+      verificar(!s.registrarIngreso(CARLOS, 6, 425, "07/11/2026"), "sabado rechazado");
+      verificarIgual("Error: es sabado, no hay clases", s.getMensaje(), "mensaje de sabado");
+      verificar(!s.registrarIngreso(CARLOS, 0, 425, "08/11/2026"), "domingo rechazado");
+      verificarIgual("Error: es domingo, no hay clases", s.getMensaje(), "mensaje de domingo");
+      verificar(!s.registrarSalida(CARLOS, 6, 535, "07/11/2026"), "salida en sabado rechazada");
+      verificar(s.validarDiaLaborable(lunes, 1), "un lunes normal es laborable");
+   }
+
+   // --- Feriados: si no existe el archivo se crea con los de Ecuador ---
+   std::remove(FERIADOS.c_str());
+   {
+      Sistema s(ARCHIVO, FERIADOS);
+      cargarBase(s);
+      verificarIgual(14, s.cargarFeriados(), "se crean y cargan 14 feriados por defecto");
+      std::string nombre;
+      verificar(s.esFeriado("25/12/2026", nombre), "25/12/2026 es feriado");
+      verificarIgual("Navidad", nombre, "nombre del feriado 25/12");
+      verificar(s.esFeriado("25/12/2030", nombre), "25/12 es feriado todos los anios");
+      verificar(s.esFeriado("16/02/2026", nombre), "16/02/2026 es Carnaval");
+      verificar(!s.esFeriado("16/02/2027", nombre), "16/02/2027 no es feriado (solo ese anio)");
+      verificar(s.esFeriado("08/02/2027", nombre), "08/02/2027 es Carnaval");
+      verificar(!s.esFeriado(lunes, nombre), "09/11/2026 no es feriado");
+      verificar(!s.registrarIngreso(CARLOS, 5, 425, "25/12/2026"), "ingreso en Navidad rechazado");
+      verificarIgual("Error: es feriado (25/12 Navidad)", s.getMensaje(), "mensaje de feriado");
+      verificar(!s.registrarIngreso(CARLOS, 1, 425, "02/11/2026"), "ingreso en Dia de Difuntos rechazado");
+      verificar(contiene(s.getMensaje(), "Dia de Difuntos"), "mensaje con el nombre del feriado");
+   }
+   // Archivo de feriados con lineas danadas: se ignoran y se avisa.
+   escribirArchivo(FERIADOS, "# comentario\n25/12|Navidad\n31/02|No existe\n01/01\n15/08/2026|Prueba\n");
+   {
+      Sistema s(ARCHIVO, FERIADOS);
+      verificarIgual(2, s.cargarFeriados(), "solo 2 feriados validos");
+      verificarIgual(2, static_cast<int>(s.getAvisos().obtenerTamanio()), "2 lineas de feriados ignoradas");
+   }
+   std::remove(FERIADOS.c_str());
+
+   // --- Tolerancia de salida (franja 1: 07:00-09:00, fin = 540) ---
+   {
+      Sistema s(ARCHIVO, FERIADOS);
+      cargarBase(s);
+      s.registrarIngreso(CARLOS, 1, 425, lunes);
+      verificar(s.getRegistros().getCabeza()->dato->isActivo(), "al registrar el ingreso queda activo");
+      verificar(!s.registrarSalida(CARLOS, 1, 529, lunes), "fin - 11 (08:49) rechazado");
+      verificar(contiene(s.getMensaje(), "entre las 08:50 y las 09:10"), "el mensaje indica el rango permitido");
+      verificar(s.registrarSalida(CARLOS, 1, 530, lunes), "fin - 10 (08:50) aceptado");
+      verificar(!s.getRegistros().getCabeza()->dato->isActivo(), "al registrar la salida activo = false");
+   }
+   {
+      Sistema s(ARCHIVO, FERIADOS);
+      cargarBase(s);
+      s.registrarIngreso(CARLOS, 1, 425, lunes);
+      // A las 09:05 la hora ya es de la franja 2, pero la salida busca el registro activo.
+      verificar(!s.registrarIngreso(CARLOS, 1, 545, lunes), "no ingresa a la franja 2 con la franja 1 activa");
+      verificar(contiene(s.getMensaje(), "Registre primero su salida"), "mensaje de clase activa");
+      verificar(s.registrarSalida(CARLOS, 1, 550, lunes), "fin + 10 (09:10) aceptado");
+      verificar(contiene(s.getMensaje(), "14872"), "la salida fue del NRC de la franja 1");
+      verificar(s.registrarIngreso(CARLOS, 1, 550, lunes), "despues de salir si ingresa a la franja 2");
+   }
+   {
+      Sistema s(ARCHIVO, FERIADOS);
+      cargarBase(s);
+      s.registrarIngreso(CARLOS, 1, 425, lunes);
+      verificar(!s.registrarSalida(CARLOS, 1, 551, lunes), "fin + 11 (09:11) rechazado");
+      verificar(contiene(s.getMensaje(), "SIN SALIDA"), "el registro queda SIN SALIDA");
+      const RegistroAsistencia* r = s.getRegistros().getCabeza()->dato;
+      verificar(!r->isActivo() && r->esSinSalida(), "SIN SALIDA: activo = false y sin hora de salida");
+   }
+   {
+      Sistema s(ARCHIVO, FERIADOS);
+      cargarBase(s);
+      s.registrarIngreso(CARLOS, 1, 425, lunes);
+      verificarIgual(0, s.cerrarRegistrosVencidos(lunes, 550), "a las 09:10 sigue activo");
+      verificarIgual(1, s.cerrarRegistrosVencidos(lunes, 551), "a las 09:11 se cierra como SIN SALIDA");
+      verificar(s.getRegistros().getCabeza()->dato->esSinSalida(), "esSinSalida despues de cerrar");
+      s.registrarIngreso(ANA, 1, 425, lunes);
+      verificarIgual(1, s.cerrarRegistrosVencidos("10/11/2026", 420), "al dia siguiente se cierra aunque sea temprano");
+   }
+
+   // --- La bandera activo se guarda y se carga (y los archivos viejos siguen funcionando) ---
+   {
+      Sistema s(ARCHIVO, FERIADOS);
+      cargarBase(s);
+      s.registrarIngreso(CARLOS, 1, 425, lunes);
+      s.registrarIngreso(ANA, 1, 425, lunes);
+      s.registrarSalida(ANA, 1, 535, lunes);
+      s.guardar();
+   }
+   {
+      Sistema s(ARCHIVO, FERIADOS);
+      verificarIgual(0, s.cargar(), "archivo con bandera activo: 0 lineas ignoradas");
+      verificar(s.getRegistros().getCabeza()->dato->isActivo(), "el registro de Carlos se cargo activo");
+      verificar(!s.getRegistros().getCola()->dato->isActivo(), "el registro de Ana se cargo inactivo");
+   }
+   escribirArchivo(ARCHIVO,
+      "D|1710034065|Carlos|Mendoza\n"
+      "C|14872|Estructura de Datos|1710034065\n"
+      "H|14872|1|1\n"
+      "H|14872|6|2\n"                                     // sabado: ya no se acepta
+      "R|09/11/2026|14872|1710034065|1|425|-|PUNTUAL\n"   // formato viejo, sin activo
+      "R|09/11/2026|14872|1710034065|1|425|-|PUNTUAL|2\n"); // bandera invalida
+   {
+      Sistema s(ARCHIVO, FERIADOS);
+      verificarIgual(2, s.cargar(), "horario de sabado y bandera invalida ignorados");
+      verificarIgual(1, static_cast<int>(s.getRegistros().obtenerTamanio()), "el registro viejo se cargo");
+      verificar(s.getRegistros().getCabeza()->dato->isActivo(), "registro viejo sin salida queda activo");
+   }
+   std::remove(ARCHIVO.c_str());
+
+   cerrarSeccion();
+}
+
+// =====================================================================
+// 8c. Arbol binario de busqueda (AVL) de docentes
+// =====================================================================
+void pruebasArbol() {
+   seccion("Arbol binario de busqueda (AVL) de docentes por cedula");
+
+   for (int i = 1; i <= 3; ++i)
+      verificar(motivoCedulaInvalida(cedulaNumero(i)).empty(), "la cedula de prueba " + cedulaNumero(i) + " es valida");
+
+   Sistema s(ARCHIVO);
+   verificar(s.getRaizArbol() == nullptr, "arbol vacio al iniciar");
+   int comparaciones = -1;
+   verificar(s.buscarEnArbol(CARLOS, comparaciones) == nullptr, "buscar en arbol vacio da nullptr");
+   verificarIgual(0, comparaciones, "arbol vacio: 0 comparaciones");
+
+   // --- Insertar 1..7 en orden: sin balancear seria una lista; con AVL queda perfecto ---
+   for (int i = 1; i <= 7; ++i) s.registrarDocente(cedulaNumero(i), "Docente", "Prueba");
+   std::string esperado;
+   for (int i = 1; i <= 7; ++i) esperado += cedulaNumero(i) + " ";
+   verificarIgual(esperado, inorden(s.getRaizArbol()), "inorden sale ordenado por cedula");
+   verificarIgual(7, s.contarNodosArbol(s.getRaizArbol()), "7 nodos en el arbol");
+   verificarIgual(3, s.alturaArbol(s.getRaizArbol()), "altura 3 (balanceado, no 7)");
+   verificarIgual(cedulaNumero(4), s.getRaizArbol()->getDocente()->getCedula(), "la raiz es la cedula del medio");
+   verificar(esAvl(s, s.getRaizArbol()), "cumple la propiedad AVL");
+
+   // --- Buscar existente e inexistente ---
+   const Docente* d = s.buscarEnArbol(cedulaNumero(4), comparaciones);
+   verificar(d != nullptr && d->getCedula() == cedulaNumero(4), "buscar la raiz");
+   verificarIgual(1, comparaciones, "la raiz se encuentra con 1 comparacion");
+   d = s.buscarEnArbol(cedulaNumero(5), comparaciones);
+   verificar(d != nullptr && d->getCedula() == cedulaNumero(5), "buscar una hoja");
+   verificarIgual(3, comparaciones, "una hoja se encuentra con 3 comparaciones");
+   verificarIgual(cedulaNumero(4) + " -> " + cedulaNumero(6) + " -> " + cedulaNumero(5),
+                  s.caminoEnArbol(cedulaNumero(5)), "camino recorrido hasta la hoja");
+   verificar(s.buscarEnArbol(cedulaNumero(9), comparaciones) == nullptr, "cedula inexistente da nullptr");
+   verificarIgual(3, comparaciones, "la busqueda fallida baja hasta una hoja");
+   verificar(s.obtenerDocente(cedulaNumero(2)) != nullptr, "obtenerDocente usa el arbol");
+   verificar(!s.registrarDocente(cedulaNumero(2), "Otro", "Docente"), "no se repite una cedula");
+   verificarIgual(7, s.contarNodosArbol(s.getRaizArbol()), "el repetido no entra al arbol");
+
+   // Arbol: 4(2(1,3), 6(5,7))
+   // --- Eliminar una hoja ---
+   verificar(s.eliminarDocente(cedulaNumero(1)), "eliminar hoja (1)");
+   verificar(s.obtenerDocente(cedulaNumero(1)) == nullptr, "la hoja ya no esta");
+   verificarIgual(6, s.contarNodosArbol(s.getRaizArbol()), "quedan 6 nodos");
+   verificar(esAvl(s, s.getRaizArbol()), "sigue siendo AVL tras eliminar la hoja");
+   // Arbol: 4(2(-,3), 6(5,7))
+   // --- Eliminar un nodo con un hijo ---
+   verificar(s.eliminarDocente(cedulaNumero(2)), "eliminar nodo con un hijo (2)");
+   verificar(s.obtenerDocente(cedulaNumero(2)) == nullptr, "el nodo con un hijo ya no esta");
+   verificar(s.obtenerDocente(cedulaNumero(3)) != nullptr, "su hijo (3) sigue en el arbol");
+   verificarIgual(cedulaNumero(3), s.getRaizArbol()->getIzquierdo()->getDocente()->getCedula(), "el hijo subio a su lugar");
+   verificar(esAvl(s, s.getRaizArbol()), "sigue siendo AVL tras eliminar con un hijo");
+   // Arbol: 4(3, 6(5,7))
+   // --- Eliminar un nodo con dos hijos (la raiz): la reemplaza su sucesor (5) ---
+   verificar(s.eliminarDocente(cedulaNumero(4)), "eliminar nodo con dos hijos (4)");
+   verificar(s.obtenerDocente(cedulaNumero(4)) == nullptr, "el nodo con dos hijos ya no esta");
+   verificarIgual(cedulaNumero(5), s.getRaizArbol()->getDocente()->getCedula(), "el sucesor inorden (5) es la nueva raiz");
+   esperado = cedulaNumero(3) + " " + cedulaNumero(5) + " " + cedulaNumero(6) + " " + cedulaNumero(7) + " ";
+   verificarIgual(esperado, inorden(s.getRaizArbol()), "inorden correcto tras eliminar");
+   verificar(esAvl(s, s.getRaizArbol()), "sigue siendo AVL tras eliminar con dos hijos");
+   verificarIgual(static_cast<int>(s.getDocentes().obtenerTamanio()), s.contarNodosArbol(s.getRaizArbol()),
+                  "arbol y lista tienen la misma cantidad de docentes");
+   for (int i = 3; i <= 7; ++i)
+      if (i != 4) verificar(s.obtenerDocente(cedulaNumero(i)) != nullptr, "sigue encontrandose " + cedulaNumero(i));
+
+   // --- Modificar: el docente cambia, el arbol sigue encontrandolo ---
+   verificar(s.modificarDocente(cedulaNumero(5), "Maria", "Lopez"), "modificar docente");
+   verificarIgual("Maria Lopez", s.obtenerDocente(cedulaNumero(5))->nombreCompleto(), "el arbol ve el nombre nuevo");
+   verificar(!s.modificarDocente(cedulaNumero(4), "Maria", "Lopez"), "modificar docente inexistente falla");
+   verificar(!s.modificarDocente(cedulaNumero(5), "Mar1a", "Lopez"), "modificar con nombre invalido falla");
+
+   // --- Muchos docentes: la altura se mantiene pequenia ---
+   Sistema grande(ARCHIVO);
+   for (int i = 1; i <= 100; ++i) grande.registrarDocente(cedulaNumero(i * 37 % 101), "Docente", "Prueba");
+   verificarIgual(100, grande.contarNodosArbol(grande.getRaizArbol()), "100 docentes en el arbol");
+   verificar(grande.alturaArbol(grande.getRaizArbol()) <= 9, "altura <= 9 con 100 docentes (AVL)");
+   verificar(esAvl(grande, grande.getRaizArbol()), "el arbol grande es AVL");
+   for (int i = 2; i <= 100; i += 2) grande.eliminarDocente(cedulaNumero(i * 37 % 101));
+   verificarIgual(50, grande.contarNodosArbol(grande.getRaizArbol()), "50 docentes tras eliminar la mitad");
+   verificar(esAvl(grande, grande.getRaizArbol()), "sigue siendo AVL tras eliminar la mitad");
+
+   // --- Cargar el archivo arma el arbol; formatear lo vacia ---
+   {
+      Sistema a(ARCHIVO);
+      cargarBase(a);
+      a.guardar();
+   }
+   {
+      Sistema b(ARCHIVO);
+      b.cargar();
+      verificarIgual(2, b.contarNodosArbol(b.getRaizArbol()), "al cargar el archivo se arma el arbol");
+      verificar(b.obtenerDocente(ANA) != nullptr, "el arbol cargado encuentra a Ana");
+      b.formatear();
+      verificar(b.getRaizArbol() == nullptr, "formatear vacia el arbol");
+      verificar(b.obtenerDocente(ANA) == nullptr, "despues de formatear no se encuentra nada");
+   }
+   std::remove(ARCHIVO.c_str());
+
+   cerrarSeccion();
+}
+
+// =====================================================================
+// 8d. Tabla hash de asistencia por cedula
+// =====================================================================
+void pruebasHash() {
+   seccion("Tabla hash de asistencia por cedula");
+
+   // --- Funcion hash: siempre da un indice valido y es la misma para la misma cedula ---
+   {
+      Sistema s(ARCHIVO);
+      bool enRango = true;
+      for (int i = 1; i <= 200; ++i) {
+         const int indice = s.funcionHash(cedulaNumero(i));
+         if (indice < 0 || indice >= TAMANIO_HASH) enRango = false;
+      }
+      verificar(enRango, "funcionHash siempre da un indice entre 0 y 30");
+      verificarIgual(s.funcionHash(CARLOS), s.funcionHash(CARLOS), "misma cedula, mismo indice");
+      for (int i = 0; i < TAMANIO_HASH; ++i)
+         if (s.getCubeta(i) != nullptr) verificar(false, "las cubetas empiezan vacias");
+      verificar(s.getCubeta(-1) == nullptr && s.getCubeta(TAMANIO_HASH) == nullptr, "indice fuera de rango da nullptr");
+   }
+
+   // --- Consultar: Carlos tiene 4 clases (puntual, atraso, sin salida y ausencia) ---
+   escribirArchivo(ARCHIVO,
+      "D|1710034065|Carlos|Mendoza\n"
+      "D|0912345675|Ana|Paredes\n"
+      "C|14872|Estructura de Datos|1710034065\n"
+      "C|15033|Programacion Avanzada|0912345675\n"
+      "H|14872|1|1\n"
+      "H|15033|1|1\n"
+      "R|09/11/2026|14872|1710034065|1|425|535|PUNTUAL|0\n"
+      "R|16/11/2026|14872|1710034065|1|440|535|ATRASO|0\n"
+      "R|23/11/2026|14872|1710034065|1|425|-|PUNTUAL|0\n"
+      "R|30/11/2026|14872|1710034065|1|-|-|AUSENTE|0\n"
+      "R|09/11/2026|15033|0912345675|1|425|535|PUNTUAL|0\n");
+   {
+      Sistema s(ARCHIVO);
+      verificarIgual(0, s.cargar(), "archivo de consultas cargado");
+      const int indice = s.funcionHash(CARLOS);
+      verificar(s.getCubeta(indice) != nullptr, "al cargar, los registros entran al hash");
+
+      verificar(s.consultarAsistencia(CARLOS), "consultar a Carlos");
+      verificarIgual(4, s.getConsultaTotal(), "Carlos tiene 4 clases");
+      verificarIgual(2, s.getConsultaPuntuales(), "2 puntuales");
+      verificarIgual(1, s.getConsultaAtrasos(), "1 atraso");
+      verificarIgual(1, s.getConsultaAusencias(), "1 ausencia");
+      verificarIgual(1, s.getConsultaSinSalida(), "1 sin salida");
+      verificar(s.getPorcentajePuntualidad() > 49.9 && s.getPorcentajePuntualidad() < 50.1, "50 % de puntualidad");
+      verificarIgual("09/11/2026", s.getConsulta()->getRegistro()->getFecha(), "el resultado empieza por el mas antiguo");
+      bool soloCarlos = true;
+      int contados = 0;
+      for (const NodoHash* n = s.getConsulta(); n != nullptr; n = n->getSiguiente()) {
+         if (n->getRegistro()->getCedulaDocente() != CARLOS) soloCarlos = false;
+         ++contados;
+      }
+      verificar(soloCarlos, "el resultado solo tiene registros de Carlos");
+      verificarIgual(4, contados, "la cadena del resultado tiene 4 nodos");
+
+      // --- Rango de fechas con el mismo hash ---
+      verificar(s.consultarAsistencia(CARLOS, "16/11/2026", "23/11/2026"), "consultar un rango");
+      verificarIgual(2, s.getConsultaTotal(), "2 clases entre el 16/11 y el 23/11");
+      verificarIgual(1, s.getConsultaAtrasos(), "en el rango hay 1 atraso");
+      verificar(s.consultarAsistencia(CARLOS, "01/12/2026", "31/12/2026"), "rango sin clases es valido");
+      verificarIgual(0, s.getConsultaTotal(), "rango sin clases: 0");
+      verificar(contiene(s.getMensaje(), "no tiene registros"), "mensaje de sin registros");
+      verificar(!s.consultarAsistencia(CARLOS, "30/11/2026", "01/11/2026"), "rango invertido rechazado");
+      verificar(contiene(s.getMensaje(), "posterior"), "mensaje de rango invertido");
+      verificar(!s.consultarAsistencia(CARLOS, "31/02/2026", "01/03/2026"), "fecha inexistente rechazada");
+      verificar(!s.consultarAsistencia("123"), "cedula invalida rechazada");
+      verificar(!s.consultarAsistencia(ETHAM), "docente inexistente rechazado");
+      verificarIgual(0, s.getConsultaTotal(), "una consulta fallida deja el resultado vacio");
+
+      // --- Eliminar: al borrar el curso sus registros salen del hash ---
+      verificar(s.consultarAsistencia(ANA), "consultar a Ana");
+      verificarIgual(1, s.getConsultaTotal(), "Ana tiene 1 clase");
+      s.eliminarCurso("14872");
+      verificar(s.getConsulta() == nullptr || s.getConsulta()->getRegistro()->getCedulaDocente() == ANA,
+                "la consulta guardada no apunta a registros borrados");
+      verificar(s.consultarAsistencia(CARLOS), "consultar a Carlos despues de borrar su curso");
+      verificarIgual(0, s.getConsultaTotal(), "sus registros salieron del hash");
+      verificar(s.consultarAsistencia(ANA), "Ana sigue en el hash");
+      verificarIgual(1, s.getConsultaTotal(), "el registro de Ana no se toco");
+      s.eliminarDocente(ANA);
+      verificarIgual(0, s.contarEnCubeta(s.funcionHash(ANA)), "al eliminar a Ana su cubeta queda vacia");
+   }
+
+   // --- Colisiones: dos cedulas distintas con el mismo indice ---
+   {
+      Sistema s(ARCHIVO);
+      std::string primera, segunda;
+      for (int i = 1; i <= 60 && segunda.empty(); ++i)
+         for (int j = i + 1; j <= 60 && segunda.empty(); ++j)
+            if (s.funcionHash(cedulaNumero(i)) == s.funcionHash(cedulaNumero(j))) {
+               primera = cedulaNumero(i);
+               segunda = cedulaNumero(j);
+            }
+      verificar(!segunda.empty(), "existen dos cedulas que colisionan");
+      escribirArchivo(ARCHIVO,
+         "D|" + primera + "|Uno|Prueba\n"
+         "D|" + segunda + "|Dos|Prueba\n"
+         "C|1111|Curso Uno|" + primera + "\n"
+         "C|2222|Curso Dos|" + segunda + "\n"
+         "H|1111|1|1\n"
+         "H|2222|1|1\n"
+         "R|09/11/2026|1111|" + primera + "|1|425|535|PUNTUAL|0\n"
+         "R|16/11/2026|1111|" + primera + "|1|425|535|PUNTUAL|0\n"
+         "R|09/11/2026|2222|" + segunda + "|1|440|535|ATRASO|0\n");
+      verificarIgual(0, s.cargar(), "archivo con colision cargado");
+      const int indice = s.funcionHash(primera);
+      verificarIgual(3, s.contarEnCubeta(indice), "los 3 registros estan en la misma cubeta");
+      verificarIgual(1, s.contarColisiones(indice), "1 colision (2 cedulas distintas)");
+      verificar(contiene(s.cedulasEnCubeta(indice), primera + "(2)"), "la cubeta muestra la primera cedula con 2 registros");
+      verificar(contiene(s.cedulasEnCubeta(indice), segunda + "(1)"), "la cubeta muestra la segunda cedula con 1 registro");
+      verificar(s.consultarAsistencia(primera), "consultar la primera cedula");
+      verificarIgual(2, s.getConsultaTotal(), "la colision no mezcla registros: 2");
+      verificar(s.consultarAsistencia(segunda), "consultar la segunda cedula");
+      verificarIgual(1, s.getConsultaTotal(), "la segunda tiene 1");
+      verificarIgual(1, s.getConsultaAtrasos(), "y es un atraso");
+      // Eliminar de una cubeta con colision: solo se va la cedula borrada.
+      s.eliminarDocente(primera);
+      verificarIgual(1, s.contarEnCubeta(indice), "al eliminar la primera queda 1 registro en la cubeta");
+      verificarIgual(0, s.contarColisiones(indice), "ya no hay colision");
+      verificar(s.consultarAsistencia(segunda) && s.getConsultaTotal() == 1, "la segunda cedula sigue intacta");
+   }
+
+   // --- Registrar ingreso inserta en el hash; formatear lo vacia ---
+   {
+      Sistema s(ARCHIVO);
+      cargarBase(s);
+      s.registrarIngreso(CARLOS, 1, 425, "09/11/2026");
+      verificarIgual(1, s.contarEnCubeta(s.funcionHash(CARLOS)), "el ingreso entra al hash");
+      verificar(s.consultarAsistencia(CARLOS) && s.getConsultaTotal() == 1, "la consulta ve el ingreso nuevo");
+      s.guardar();
+      s.formatear();
+      int total = 0;
+      for (int i = 0; i < TAMANIO_HASH; ++i) total += s.contarEnCubeta(i);
+      verificarIgual(0, total, "formatear vacia la tabla hash");
+      verificar(s.getConsulta() == nullptr, "formatear borra la consulta guardada");
+   }
+   std::remove(ARCHIVO.c_str());
+
+   cerrarSeccion();
+}
+
+// =====================================================================
+// 8e. Grafo del campus y Dijkstra desde el DCCO
+// =====================================================================
+void pruebasGrafo() {
+   seccion("Grafo del campus y Dijkstra");
+
+   const std::string CAMPUS = "pruebas_campus_tmp.txt";
+   const std::string FERIADOS = "pruebas_feriados_tmp.txt";
+
+   // --- Grafo pequenio: DCCO-X 4, DCCO-Y 1, Y-X 2, X-Z 1, W aislado ---
+   escribirArchivo(CAMPUS,
+      "# grafo de prueba\n"
+      "N|DCCO|0.5|0.5\n"
+      "N|X|0.8|0.5\n"
+      "N|Y|0.5|0.2\n"
+      "N|Z|0.9|0.9\n"
+      "N|W|0.1|0.1\n"
+      "A|DCCO|X|4\n"
+      "A|DCCO|Y|1\n"
+      "A|Y|X|2\n"
+      "A|X|Z|1\n");
+   {
+      Sistema s(ARCHIVO, FERIADOS, CAMPUS);
+      verificarIgual(5, s.cargarCampus(), "5 vertices cargados");
+      verificarIgual(4, s.contarAristas(), "4 caminos (no dirigidos)");
+      verificarIgual("", s.caminoA("Z"), "sin Dijkstra no hay camino calculado");
+      verificar(s.dijkstra("DCCO"), "Dijkstra desde el DCCO");
+      verificarIgual(4, s.buscarVertice("Z")->getDistancia(), "distancia minima a Z = 4");
+      verificarIgual(3, s.buscarVertice("X")->getDistancia(), "a X conviene pasar por Y (3 y no 4)");
+      verificarIgual("DCCO -> Y -> X -> Z: 4 min", s.caminoA("Z"), "camino reconstruido con 'anterior'");
+      verificarIgual("DCCO: 0 min", s.caminoA("DCCO"), "camino al propio origen");
+      verificarIgual("", s.caminoA("W"), "un lugar aislado no tiene camino");
+      verificar(s.buscarVertice("W")->getDistancia() >= INFINITO, "W queda con distancia infinita");
+      verificarIgual("", s.caminoA("Nada"), "lugar inexistente: sin camino");
+      verificar(s.dijkstra("Z"), "Dijkstra desde Z");
+      verificarIgual("Z -> X -> Y -> DCCO: 4 min", s.caminoA("DCCO"), "no dirigido: el camino de vuelta existe");
+      verificar(!s.dijkstra("Nada"), "Dijkstra desde un origen inexistente falla");
+      verificarIgual("", s.caminoA("Z"), "tras un Dijkstra fallido no se usan distancias viejas");
+
+      // agregarArista: validaciones
+      verificar(!s.agregarArista("DCCO", "X", 9), "camino repetido rechazado");
+      verificar(!s.agregarArista("DCCO", "DCCO", 2), "camino a si mismo rechazado");
+      verificar(!s.agregarArista("DCCO", "Nada", 2), "camino a un lugar inexistente rechazado");
+      verificar(!s.agregarArista("DCCO", "W", 0), "camino de 0 minutos rechazado");
+      verificar(s.agregarArista("DCCO", "W", 2), "agregar camino DCCO - W");
+      s.dijkstra("DCCO");
+      verificarIgual("DCCO -> W: 2 min", s.caminoA("W"), "ahora W es alcanzable");
+   }
+
+   // --- Lineas danadas del campus: se ignoran y se avisa ---
+   escribirArchivo(CAMPUS,
+      "N|DCCO|0.5|0.5\n"
+      "N|A|0.2|0.2\n"
+      "N|DCCO|0.1|0.1\n"        // repetido
+      "N|B|1.5|0.2\n"           // coordenada fuera de 0..1
+      "A|DCCO|C|3\n"            // C no existe
+      "A|DCCO|A|cero\n"         // minutos no numericos
+      "X|algo|mas|datos\n"      // tipo desconocido
+      "A|DCCO|A|3\n");
+   {
+      Sistema s(ARCHIVO, FERIADOS, CAMPUS);
+      verificarIgual(2, s.cargarCampus(), "solo 2 vertices validos");
+      verificarIgual(1, s.contarAristas(), "solo 1 camino valido");
+      verificarIgual(5, static_cast<int>(s.getAvisos().obtenerTamanio()), "las lineas danadas generan avisos");
+   }
+
+   // --- Campus por defecto (se crea si no existe) ---
+   std::remove(CAMPUS.c_str());
+   {
+      Sistema s(ARCHIVO, FERIADOS, CAMPUS);
+      verificarIgual(10, s.cargarCampus(), "campus por defecto con 10 lugares");
+      verificarIgual(16, s.contarAristas(), "campus por defecto con 16 caminos");
+      verificar(s.buscarVertice("Entrada principal") != nullptr, "existe la Entrada principal");
+      verificar(s.dijkstra(VERTICE_ORIGEN), "Dijkstra desde el DCCO en el campus");
+      verificarIgual("DCCO -> Bloque B -> Bloque D: 7 min", s.caminoA("Bloque D"), "ruta al Bloque D");
+      verificarIgual("DCCO -> Bloque A -> Entrada principal: 7 min", s.caminoA("Entrada principal"), "ruta a la entrada");
+      verificarIgual(7, s.buscarVertice("Laboratorios")->getDistancia(), "distancia a Laboratorios");
+
+      // --- Bloque de cada NRC y ruta a la proxima clase ---
+      cargarBase(s);
+      verificar(s.asignarBloque("14872", "Bloque D"), "asignar Bloque D al 14872");
+      verificar(s.asignarBloque("16210", "Bloque B"), "asignar Bloque B al 16210");
+      verificar(!s.asignarBloque("15033", "Bloque Z"), "bloque inexistente rechazado");
+      verificar(contiene(s.getMensaje(), "no existe"), "mensaje de bloque inexistente");
+      verificar(!s.asignarBloque("99999", "Bloque B"), "bloque a un NRC inexistente rechazado");
+
+      std::string bloque;
+      verificar(s.rutaProximaClase(CARLOS, 1, 360, bloque), "lunes 06:00: ruta a la proxima clase");
+      verificarIgual("Bloque D", bloque, "la proxima es el 14872 en el Bloque D");
+      verificar(contiene(s.getMensaje(), "DCCO -> Bloque B -> Bloque D: 7 min"), "el mensaje trae la ruta");
+      verificar(s.rutaProximaClase(CARLOS, 1, 480, bloque), "lunes 08:00 (la franja 1 ya empezo)");
+      verificarIgual("Bloque B", bloque, "la proxima es el 16210 en el Bloque B");
+      verificar(contiene(s.getMensaje(), "DCCO -> Bloque B: 4 min"), "ruta directa al Bloque B");
+      verificar(s.rutaProximaClase(CARLOS, 1, 600, bloque), "lunes 10:00: ya no hay mas clases ese dia");
+      verificarIgual("Bloque D", bloque, "la proxima es el lunes siguiente (14872)");
+      verificar(s.rutaProximaClase(CARLOS, 6, 600, bloque), "sabado: la proxima es el lunes");
+      verificarIgual("Bloque D", bloque, "desde el sabado tambien es el 14872");
+      verificar(!s.rutaProximaClase(ANA, 1, 360, bloque), "el NRC de Ana no tiene bloque");
+      verificar(contiene(s.getMensaje(), "no tiene un bloque"), "mensaje de NRC sin bloque");
+      verificarIgual("", bloque, "sin ruta no hay bloque");
+      verificar(!s.rutaProximaClase(ETHAM, 1, 360, bloque), "docente inexistente");
+      s.registrarDocente(ETHAM, "Etham", "Paredes");
+      verificar(!s.rutaProximaClase(ETHAM, 1, 360, bloque), "docente sin clases");
+      verificar(contiene(s.getMensaje(), "No tiene clases asignadas"), "mensaje de docente sin clases");
+
+      // --- Modificar NRC ---
+      verificar(s.modificarCurso("15033", "Programacion Web", "Laboratorios"), "modificar materia y bloque");
+      verificarIgual("Programacion Web", s.obtenerCurso("15033")->getMateria(), "materia modificada");
+      verificarIgual("Laboratorios", s.obtenerCurso("15033")->getBloque(), "bloque modificado");
+      verificar(s.rutaProximaClase(ANA, 1, 360, bloque), "ahora Ana si tiene ruta");
+      verificar(!s.modificarCurso("15033", "Web 2", "Laboratorios"), "materia invalida rechazada");
+      verificar(s.asignarBloque("15033", ""), "quitar el bloque");
+      verificar(!s.obtenerCurso("15033")->tieneBloque(), "el NRC quedo sin bloque");
+      s.asignarBloque("15033", "Laboratorios");
+
+      // --- El bloque se guarda y se carga ---
+      s.guardar();
+   }
+   {
+      Sistema s(ARCHIVO, FERIADOS, CAMPUS);
+      verificarIgual(0, s.cargar(), "archivo con bloques cargado sin errores");
+      verificarIgual("Bloque D", s.obtenerCurso("14872")->getBloque(), "se cargo el bloque del 14872");
+      verificarIgual("Laboratorios", s.obtenerCurso("15033")->getBloque(), "se cargo el bloque del 15033");
+   }
+   std::remove(CAMPUS.c_str());
+   std::remove(ARCHIVO.c_str());
+
+   cerrarSeccion();
+}
+
+// =====================================================================
+// 8f. Memoria: todo lo creado con new se libera
+// =====================================================================
+void pruebasMemoria() {
+   seccion("Memoria: sin fugas (todo lo creado con new se libera)");
+
+   const std::string CAMPUS = "pruebas_campus_tmp.txt";
+   const std::string FERIADOS = "pruebas_feriados_tmp.txt";
+   std::remove(CAMPUS.c_str());
+   std::remove(FERIADOS.c_str());
+
+   // --- Uso completo: arbol, hash, consultas, grafo, eliminar y destruir ---
+   long long sinLiberar = 0;
+   long long antes = bloquesVivos;
+   {
+      Sistema s(ARCHIVO, FERIADOS, CAMPUS);
+      s.cargarFeriados();
+      s.cargarCampus();
+      cargarBase(s);
+      for (int i = 1; i <= 40; ++i) s.registrarDocente(cedulaNumero(i), "Docente", "Prueba");
+      s.asignarBloque("14872", "Bloque D");
+      s.registrarIngreso(CARLOS, 1, 425, "09/11/2026");
+      s.registrarSalida(CARLOS, 1, 535, "09/11/2026");
+      s.registrarIngreso(ANA, 1, 425, "09/11/2026");
+      s.cerrarRegistrosVencidos("10/11/2026", 420);
+      s.consultarAsistencia(CARLOS);              // deja una consulta guardada (cadena de NodoHash)
+      std::string bloque;
+      s.rutaProximaClase(CARLOS, 1, 360, bloque);
+      for (int i = 1; i <= 40; i += 3) s.eliminarDocente(cedulaNumero(i));   // hojas y nodos internos
+      s.guardar();
+   }
+   sinLiberar = bloquesVivos - antes;     // se calcula antes de crear el texto de la verificacion
+   verificarIgual(0, static_cast<int>(sinLiberar), "al destruir el Sistema no queda memoria sin liberar");
+
+   // --- Cargar desde archivo y destruir con todo lleno ---
+   antes = bloquesVivos;
+   {
+      Sistema s(ARCHIVO, FERIADOS, CAMPUS);
+      s.cargar();
+      s.cargarFeriados();
+      s.cargarCampus();
+      s.consultarAsistencia(ANA);
+   }
+   sinLiberar = bloquesVivos - antes;     // se calcula antes de crear el texto de la verificacion
+   verificarIgual(0, static_cast<int>(sinLiberar), "cargar archivos y destruir: sin fugas");
+
+   // --- Formatear libera arbol, hash y consulta; el destructor libera el resto ---
+   antes = bloquesVivos;
+   {
+      Sistema s(ARCHIVO, FERIADOS, CAMPUS);
+      s.cargar();
+      s.consultarAsistencia(CARLOS);
+      s.formatear();
+      verificar(s.getRaizArbol() == nullptr && s.getConsulta() == nullptr, "formatear vacia arbol y consulta");
+      cargarBase(s);
+   }
+   sinLiberar = bloquesVivos - antes;     // se calcula antes de crear el texto de la verificacion
+   verificarIgual(0, static_cast<int>(sinLiberar), "formatear y volver a usar: sin fugas");
+
+   // --- Volver a cargar el campus y los feriados no acumula memoria ---
+   antes = bloquesVivos;
+   {
+      Sistema s(ARCHIVO, FERIADOS, CAMPUS);
+      for (int i = 0; i < 5; ++i) {
+         s.cargarCampus();
+         s.cargarFeriados();
+         s.dijkstra(VERTICE_ORIGEN);
+      }
+   }
+   sinLiberar = bloquesVivos - antes;     // se calcula antes de crear el texto de la verificacion
+   verificarIgual(0, static_cast<int>(sinLiberar), "recargar campus y feriados: sin fugas");
+
+   std::remove(CAMPUS.c_str());
+   std::remove(FERIADOS.c_str());
+   std::remove(ARCHIVO.c_str());
    cerrarSeccion();
 }
 
@@ -705,6 +1347,11 @@ int main() {
    pruebasSistemaDocentesYCursos();
    pruebasSistemaHorarios();
    pruebasSistemaAsistencia();
+   pruebasControlesFecha();
+   pruebasArbol();
+   pruebasHash();
+   pruebasGrafo();
+   pruebasMemoria();
    pruebasSistemaEliminar();
    pruebasSistemaArchivo();
 

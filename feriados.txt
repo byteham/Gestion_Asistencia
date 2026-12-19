@@ -1,0 +1,15 @@
+# Feriados de Ecuador. Formato: dd/mm|Nombre (todos los anios) o dd/mm/aaaa|Nombre (solo ese anio)
+01/01|Anio Nuevo
+01/05|Dia del Trabajo
+24/05|Batalla de Pichincha
+10/08|Primer Grito de Independencia
+09/10|Independencia de Guayaquil
+02/11|Dia de Difuntos
+03/11|Independencia de Cuenca
+25/12|Navidad
+16/02/2026|Carnaval
+17/02/2026|Carnaval
+03/04/2026|Viernes Santo
+08/02/2027|Carnaval
+09/02/2027|Carnaval
+26/03/2027|Viernes Santo

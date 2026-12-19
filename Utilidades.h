@@ -19,11 +19,15 @@ const int FRANJAS = 7;                 // cantidad de franjas por dia
 const int HORA_INICIO = 7 * 60;        // las clases empiezan a las 07:00 (420 minutos)
 const int DURACION_FRANJA = 120;       // cada franja dura 2 horas (120 minutos)
 const int MINUTOS_PUNTUAL = 10;        // ingreso puntual hasta inicio + 10 min
-const int MINUTOS_SALIDA = 10;         // la salida se registra en los ultimos 10 min
+const int MINUTOS_TOLERANCIA = 10;     // la salida se acepta entre fin - 10 y fin + 10 min
+const int MINUTOS_SALIDA = MINUTOS_TOLERANCIA;   // la salida empieza 10 min antes del fin
 const int ANIO_MINIMO = 2000;          // menor anio aceptado en una fecha
 const int ANIO_MAXIMO = 2100;          // mayor anio aceptado en una fecha
 const int MAX_NOMBRE = 40;             // largo maximo de nombres y apellidos
 const int MAX_MATERIA = 50;            // largo maximo del nombre de una materia
+const int TAMANIO_HASH = 31;           // cubetas de la tabla hash de asistencia (numero primo)
+const int INFINITO = 1000000;          // Dijkstra: distancia de un vertice aun no alcanzado
+const char* const VERTICE_ORIGEN = "DCCO";   // las rutas se calculan desde el DCCO
 
 // La franja n es valida si esta entre 1 y 7.
 inline bool franjaValida(int n) { return n >= 1 && n <= FRANJAS; }
@@ -35,6 +39,12 @@ inline int finFranja(int n) { return inicioFranja(n) + DURACION_FRANJA; }
 inline int limitePuntual(int n) { return inicioFranja(n) + MINUTOS_PUNTUAL; }
 // Minuto desde el cual se puede registrar la salida.
 inline int inicioSalida(int n) { return finFranja(n) - MINUTOS_SALIDA; }
+// Ultimo minuto en que todavia se acepta la salida (fin + tolerancia).
+inline int finSalida(int n) { return finFranja(n) + MINUTOS_TOLERANCIA; }
+// true si el minuto esta dentro de la ventana de salida de la franja n (fin - 10 a fin + 10).
+inline bool enVentanaSalida(int n, int minutos) {
+   return minutos >= inicioSalida(n) && minutos <= finSalida(n);
+}
 // true si el minuto cae dentro de la franja n.
 inline bool franjaContiene(int n, int minutos) {
    return minutos >= inicioFranja(n) && minutos < finFranja(n);
@@ -62,6 +72,27 @@ std::string motivoFechaInvalida(const std::string& fecha);    // formato dd/mm/a
 bool validarFecha(const std::string& fecha);
 int horaAMinutos(const std::string& hora);           // "07:10" -> 430 (la hora ya debe ser valida)
 int diaDeLaSemana(const std::string& fecha);         // 0 = domingo ... 6 = sabado (fecha ya valida)
+int fechaAEntero(const std::string& fecha);          // "05/11/2026" -> 20261105 (para comparar fechas)
+
+// --- Colores ANSI de la consola ---
+// Poner USAR_COLORES en false desactiva todos los colores del programa.
+const bool USAR_COLORES = true;
+const char* const COLOR_NORMAL = "\033[0m";
+const char* const COLOR_VERDE = "\033[1;32m";      // exito
+const char* const COLOR_ROJO = "\033[1;31m";       // error
+const char* const COLOR_CIAN = "\033[1;36m";       // titulos
+const char* const COLOR_AMARILLO = "\033[1;33m";   // avisos (fin de semana, feriado)
+const char* const COLOR_GRIS = "\033[0;37m";       // bordes
+
+// Activa el modo de terminal virtual en Windows (SetConsoleMode con
+// ENABLE_VIRTUAL_TERMINAL_PROCESSING) para que la consola entienda los colores.
+// Devuelve false si no se pudo (consola antigua o salida redirigida a un archivo):
+// en ese caso el programa sigue funcionando, pero sin colores.
+bool activarColores();
+// Devuelve el texto envuelto en el color (o el texto tal cual si no hay colores).
+std::string colorear(const std::string& texto, const char* color);
+// Limpia la pantalla (solo si los colores ANSI estan activos).
+void limpiarPantalla();
 
 // --- Reloj ---
 void ahora(std::string& fecha, int& minutos, int& diaSemana);
