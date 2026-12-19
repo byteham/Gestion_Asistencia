@@ -25,6 +25,7 @@ const int ANIO_MINIMO = 2000;          // menor anio aceptado en una fecha
 const int ANIO_MAXIMO = 2100;          // mayor anio aceptado en una fecha
 const int MAX_NOMBRE = 40;             // largo maximo de nombres y apellidos
 const int MAX_MATERIA = 50;            // largo maximo del nombre de una materia
+const int TAMANIO_HASH = 31;           // cubetas de la tabla hash de asistencia (numero primo)
 
 // La franja n es valida si esta entre 1 y 7.
 inline bool franjaValida(int n) { return n >= 1 && n <= FRANJAS; }

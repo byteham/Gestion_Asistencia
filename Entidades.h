@@ -162,4 +162,26 @@ private:
    bool activo_;        // true mientras el docente esta en clase (ingreso sin salida)
 };
 
+// ---------------------------------------------------------------------
+// NodoHash: elemento de una cubeta de la tabla hash de asistencia (encadenamiento).
+// Apunta a un RegistroAsistencia y al siguiente nodo de la misma cubeta.
+// No es dueno del registro: el registro vive en la ListaDoble de Sistema, por eso
+// al borrar un NodoHash NO se borra su registro (asi nada se libera dos veces).
+// Se crea siempre con new; la logica (insertar, buscar, eliminar) esta en Sistema.
+// ---------------------------------------------------------------------
+class NodoHash
+{
+public:
+   NodoHash(RegistroAsistencia* registro, NodoHash* siguiente) : registro_(registro), siguiente_(siguiente) {}
+
+   RegistroAsistencia* getRegistro() const { return registro_; }
+   NodoHash* getSiguiente() const { return siguiente_; }
+   void setRegistro(RegistroAsistencia* registro) { registro_ = registro; }
+   void setSiguiente(NodoHash* siguiente) { siguiente_ = siguiente; }
+
+private:
+   RegistroAsistencia* registro_;   // registro de asistencia (no es dueno)
+   NodoHash* siguiente_;            // siguiente nodo de la cubeta (nullptr si es el ultimo)
+};
+
 #endif

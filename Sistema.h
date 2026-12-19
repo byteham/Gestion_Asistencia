@@ -37,11 +37,15 @@
 // Arbol binario de busqueda (AVL) de docentes por cedula (solo para BUSCAR):
 // raizArbol apunta a objetos NodoArbol creados con new. Cada nodo apunta a un
 // Docente de la lista "docentes" (no es dueno). obtenerDocente busca en el arbol.
+//
+// Tabla hash de asistencia por cedula (para CONSULTAS): tablaHash es un bloque
+// dinamico de TAMANIO_HASH punteros (new NodoHash*[31]); cada cubeta es una cadena
+// de NodoHash que apuntan a los RegistroAsistencia de la lista "registros".
 class Sistema
 {
 public:
    explicit Sistema(const std::string& ruta, const std::string& rutaFeriados = "feriados.txt");
-   ~Sistema();                                    // libera el arbol (las listas se liberan solas)
+   ~Sistema();                                    // libera arbol y hash (las listas se liberan solas)
    // No se copia: dos sistemas liberarian los mismos nodos.
    Sistema(const Sistema&) = delete;
    Sistema& operator=(const Sistema&) = delete;
@@ -80,6 +84,24 @@ public:
    int contarNodosArbol(const NodoArbol* nodo) const;
    const NodoArbol* getRaizArbol() const { return raizArbol; }   // solo lectura (para Graficos y Menu)
 
+   // --- Tabla hash de asistencia por cedula (CONSULTAS) ---
+   int funcionHash(const std::string& cedula) const;            // indice de 0 a TAMANIO_HASH - 1
+   // Registros de la cedula (opcional: solo entre "desde" y "hasta", dd/mm/aaaa; vacio = sin limite).
+   // El resultado queda en getConsulta() y los contadores; false si la cedula no es valida o no existe.
+   bool consultarAsistencia(const std::string& cedula, const std::string& desde = "",
+                            const std::string& hasta = "");
+   const NodoHash* getConsulta() const { return consulta; }     // resultado, del mas antiguo al mas reciente
+   int getConsultaTotal() const { return consultaTotal; }
+   int getConsultaPuntuales() const { return consultaPuntuales; }
+   int getConsultaAtrasos() const { return consultaAtrasos; }
+   int getConsultaAusencias() const { return consultaAusencias; }
+   int getConsultaSinSalida() const { return consultaSinSalida; }
+   double getPorcentajePuntualidad() const;
+   const NodoHash* getCubeta(int indice) const;                 // primer nodo de la cubeta (o nullptr)
+   int contarEnCubeta(int indice) const;                        // cantidad de registros en la cubeta
+   int contarColisiones(int indice) const;                      // cedulas distintas en la cubeta - 1
+   std::string cedulasEnCubeta(int indice) const;               // "1710034065(3) 0912345675(1)"
+
    // --- Archivo ---
    int cargar();        // -1 si el archivo no existe; si no, cantidad de lineas ignoradas
    bool guardar();      // si falla, el motivo queda en getMensaje()
@@ -107,6 +129,13 @@ private:
    ListaDoble<std::string> avisos;
    ListaDoble<std::string> feriados;            // cada linea valida de feriados.txt: "25/12|Navidad"
    NodoArbol* raizArbol;                        // raiz del arbol AVL de docentes (nullptr si esta vacio)
+   NodoHash** tablaHash;                        // TAMANIO_HASH cubetas creadas con new[] (unica excepcion)
+   NodoHash* consulta;                          // resultado de la ultima consulta (copias de punteros)
+   int consultaTotal;
+   int consultaPuntuales;
+   int consultaAtrasos;
+   int consultaAusencias;
+   int consultaSinSalida;
 
    // Guardan el mensaje y devuelven false / true, para escribir "return fallo(...)" en una linea.
    bool fallo(const std::string& texto) { mensaje = texto; return false; }
@@ -141,6 +170,12 @@ private:
    NodoArbol* rotarDerecha(NodoArbol* nodo);
    NodoArbol* rotarIzquierda(NodoArbol* nodo);
    NodoArbol* balancear(NodoArbol* nodo);
+
+   // Tabla hash
+   void insertarEnHash(RegistroAsistencia* registro);
+   void eliminarDelHash(const RegistroAsistencia* registro);
+   void liberarHash();               // borra los NodoHash de todas las cubetas (no los registros)
+   void liberarConsulta();           // borra la cadena del resultado y pone los contadores en 0
 };
 
 #endif

@@ -806,6 +806,149 @@ void pruebasArbol() {
 }
 
 // =====================================================================
+// 8d. Tabla hash de asistencia por cedula
+// =====================================================================
+void pruebasHash() {
+   seccion("Tabla hash de asistencia por cedula");
+
+   // --- Funcion hash: siempre da un indice valido y es la misma para la misma cedula ---
+   {
+      Sistema s(ARCHIVO);
+      bool enRango = true;
+      for (int i = 1; i <= 200; ++i) {
+         const int indice = s.funcionHash(cedulaNumero(i));
+         if (indice < 0 || indice >= TAMANIO_HASH) enRango = false;
+      }
+      verificar(enRango, "funcionHash siempre da un indice entre 0 y 30");
+      verificarIgual(s.funcionHash(CARLOS), s.funcionHash(CARLOS), "misma cedula, mismo indice");
+      for (int i = 0; i < TAMANIO_HASH; ++i)
+         if (s.getCubeta(i) != nullptr) verificar(false, "las cubetas empiezan vacias");
+      verificar(s.getCubeta(-1) == nullptr && s.getCubeta(TAMANIO_HASH) == nullptr, "indice fuera de rango da nullptr");
+   }
+
+   // --- Consultar: Carlos tiene 4 clases (puntual, atraso, sin salida y ausencia) ---
+   escribirArchivo(ARCHIVO,
+      "D|1710034065|Carlos|Mendoza\n"
+      "D|0912345675|Ana|Paredes\n"
+      "C|14872|Estructura de Datos|1710034065\n"
+      "C|15033|Programacion Avanzada|0912345675\n"
+      "H|14872|1|1\n"
+      "H|15033|1|1\n"
+      "R|09/11/2026|14872|1710034065|1|425|535|PUNTUAL|0\n"
+      "R|16/11/2026|14872|1710034065|1|440|535|ATRASO|0\n"
+      "R|23/11/2026|14872|1710034065|1|425|-|PUNTUAL|0\n"
+      "R|30/11/2026|14872|1710034065|1|-|-|AUSENTE|0\n"
+      "R|09/11/2026|15033|0912345675|1|425|535|PUNTUAL|0\n");
+   {
+      Sistema s(ARCHIVO);
+      verificarIgual(0, s.cargar(), "archivo de consultas cargado");
+      const int indice = s.funcionHash(CARLOS);
+      verificar(s.getCubeta(indice) != nullptr, "al cargar, los registros entran al hash");
+
+      verificar(s.consultarAsistencia(CARLOS), "consultar a Carlos");
+      verificarIgual(4, s.getConsultaTotal(), "Carlos tiene 4 clases");
+      verificarIgual(2, s.getConsultaPuntuales(), "2 puntuales");
+      verificarIgual(1, s.getConsultaAtrasos(), "1 atraso");
+      verificarIgual(1, s.getConsultaAusencias(), "1 ausencia");
+      verificarIgual(1, s.getConsultaSinSalida(), "1 sin salida");
+      verificar(s.getPorcentajePuntualidad() > 49.9 && s.getPorcentajePuntualidad() < 50.1, "50 % de puntualidad");
+      verificarIgual("09/11/2026", s.getConsulta()->getRegistro()->getFecha(), "el resultado empieza por el mas antiguo");
+      bool soloCarlos = true;
+      int contados = 0;
+      for (const NodoHash* n = s.getConsulta(); n != nullptr; n = n->getSiguiente()) {
+         if (n->getRegistro()->getCedulaDocente() != CARLOS) soloCarlos = false;
+         ++contados;
+      }
+      verificar(soloCarlos, "el resultado solo tiene registros de Carlos");
+      verificarIgual(4, contados, "la cadena del resultado tiene 4 nodos");
+
+      // --- Rango de fechas con el mismo hash ---
+      verificar(s.consultarAsistencia(CARLOS, "16/11/2026", "23/11/2026"), "consultar un rango");
+      verificarIgual(2, s.getConsultaTotal(), "2 clases entre el 16/11 y el 23/11");
+      verificarIgual(1, s.getConsultaAtrasos(), "en el rango hay 1 atraso");
+      verificar(s.consultarAsistencia(CARLOS, "01/12/2026", "31/12/2026"), "rango sin clases es valido");
+      verificarIgual(0, s.getConsultaTotal(), "rango sin clases: 0");
+      verificar(contiene(s.getMensaje(), "no tiene registros"), "mensaje de sin registros");
+      verificar(!s.consultarAsistencia(CARLOS, "30/11/2026", "01/11/2026"), "rango invertido rechazado");
+      verificar(contiene(s.getMensaje(), "posterior"), "mensaje de rango invertido");
+      verificar(!s.consultarAsistencia(CARLOS, "31/02/2026", "01/03/2026"), "fecha inexistente rechazada");
+      verificar(!s.consultarAsistencia("123"), "cedula invalida rechazada");
+      verificar(!s.consultarAsistencia(ETHAM), "docente inexistente rechazado");
+      verificarIgual(0, s.getConsultaTotal(), "una consulta fallida deja el resultado vacio");
+
+      // --- Eliminar: al borrar el curso sus registros salen del hash ---
+      verificar(s.consultarAsistencia(ANA), "consultar a Ana");
+      verificarIgual(1, s.getConsultaTotal(), "Ana tiene 1 clase");
+      s.eliminarCurso("14872");
+      verificar(s.getConsulta() == nullptr || s.getConsulta()->getRegistro()->getCedulaDocente() == ANA,
+                "la consulta guardada no apunta a registros borrados");
+      verificar(s.consultarAsistencia(CARLOS), "consultar a Carlos despues de borrar su curso");
+      verificarIgual(0, s.getConsultaTotal(), "sus registros salieron del hash");
+      verificar(s.consultarAsistencia(ANA), "Ana sigue en el hash");
+      verificarIgual(1, s.getConsultaTotal(), "el registro de Ana no se toco");
+      s.eliminarDocente(ANA);
+      verificarIgual(0, s.contarEnCubeta(s.funcionHash(ANA)), "al eliminar a Ana su cubeta queda vacia");
+   }
+
+   // --- Colisiones: dos cedulas distintas con el mismo indice ---
+   {
+      Sistema s(ARCHIVO);
+      std::string primera, segunda;
+      for (int i = 1; i <= 60 && segunda.empty(); ++i)
+         for (int j = i + 1; j <= 60 && segunda.empty(); ++j)
+            if (s.funcionHash(cedulaNumero(i)) == s.funcionHash(cedulaNumero(j))) {
+               primera = cedulaNumero(i);
+               segunda = cedulaNumero(j);
+            }
+      verificar(!segunda.empty(), "existen dos cedulas que colisionan");
+      escribirArchivo(ARCHIVO,
+         "D|" + primera + "|Uno|Prueba\n"
+         "D|" + segunda + "|Dos|Prueba\n"
+         "C|1111|Curso Uno|" + primera + "\n"
+         "C|2222|Curso Dos|" + segunda + "\n"
+         "H|1111|1|1\n"
+         "H|2222|1|1\n"
+         "R|09/11/2026|1111|" + primera + "|1|425|535|PUNTUAL|0\n"
+         "R|16/11/2026|1111|" + primera + "|1|425|535|PUNTUAL|0\n"
+         "R|09/11/2026|2222|" + segunda + "|1|440|535|ATRASO|0\n");
+      verificarIgual(0, s.cargar(), "archivo con colision cargado");
+      const int indice = s.funcionHash(primera);
+      verificarIgual(3, s.contarEnCubeta(indice), "los 3 registros estan en la misma cubeta");
+      verificarIgual(1, s.contarColisiones(indice), "1 colision (2 cedulas distintas)");
+      verificar(contiene(s.cedulasEnCubeta(indice), primera + "(2)"), "la cubeta muestra la primera cedula con 2 registros");
+      verificar(contiene(s.cedulasEnCubeta(indice), segunda + "(1)"), "la cubeta muestra la segunda cedula con 1 registro");
+      verificar(s.consultarAsistencia(primera), "consultar la primera cedula");
+      verificarIgual(2, s.getConsultaTotal(), "la colision no mezcla registros: 2");
+      verificar(s.consultarAsistencia(segunda), "consultar la segunda cedula");
+      verificarIgual(1, s.getConsultaTotal(), "la segunda tiene 1");
+      verificarIgual(1, s.getConsultaAtrasos(), "y es un atraso");
+      // Eliminar de una cubeta con colision: solo se va la cedula borrada.
+      s.eliminarDocente(primera);
+      verificarIgual(1, s.contarEnCubeta(indice), "al eliminar la primera queda 1 registro en la cubeta");
+      verificarIgual(0, s.contarColisiones(indice), "ya no hay colision");
+      verificar(s.consultarAsistencia(segunda) && s.getConsultaTotal() == 1, "la segunda cedula sigue intacta");
+   }
+
+   // --- Registrar ingreso inserta en el hash; formatear lo vacia ---
+   {
+      Sistema s(ARCHIVO);
+      cargarBase(s);
+      s.registrarIngreso(CARLOS, 1, 425, "09/11/2026");
+      verificarIgual(1, s.contarEnCubeta(s.funcionHash(CARLOS)), "el ingreso entra al hash");
+      verificar(s.consultarAsistencia(CARLOS) && s.getConsultaTotal() == 1, "la consulta ve el ingreso nuevo");
+      s.guardar();
+      s.formatear();
+      int total = 0;
+      for (int i = 0; i < TAMANIO_HASH; ++i) total += s.contarEnCubeta(i);
+      verificarIgual(0, total, "formatear vacia la tabla hash");
+      verificar(s.getConsulta() == nullptr, "formatear borra la consulta guardada");
+   }
+   std::remove(ARCHIVO.c_str());
+
+   cerrarSeccion();
+}
+
+// =====================================================================
 // 9. Sistema: eliminar docentes y cursos
 // =====================================================================
 void pruebasSistemaEliminar() {
@@ -970,6 +1113,7 @@ int main() {
    pruebasSistemaAsistencia();
    pruebasControlesFecha();
    pruebasArbol();
+   pruebasHash();
    pruebasSistemaEliminar();
    pruebasSistemaArchivo();
 

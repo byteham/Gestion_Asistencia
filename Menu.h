@@ -42,6 +42,8 @@ private:
    void simularFechaHora();
    void buscarDocenteArbol();                                        // BUSCAR en el arbol AVL
    void imprimirArbol(const NodoArbol* nodo, int nivel, const std::string& camino) const;
+   void consultarAsistencia(bool conRango);                         // CONSULTA en la tabla hash
+   void mostrarConsulta() const;                                    // tabla y resumen del resultado
 
    // Menu de administrador
    void menuAdministrador();
@@ -50,6 +52,7 @@ private:
    void reporteAsistencia() const;
    void formatearInformacion();
    void cargarDatosEjemplo();
+   void verTablaHash() const;
 
    // Gestion de docentes: buscar, insertar, eliminar, imprimir
    void menuDocentes();

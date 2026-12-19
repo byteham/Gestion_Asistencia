@@ -115,16 +115,20 @@ void Menu::ejecutar() {
            << "  [1] Registrar ingreso\n"
            << "  [2] Registrar salida\n"
            << "  [3] Buscar docente por cedula (arbol binario)\n"
-           << "  [4] Menu de administrador\n"
-           << "  [5] Simular fecha y hora (para pruebas)\n"
+           << "  [4] Consultar asistencia de un docente (tabla hash)\n"
+           << "  [5] Consultar asistencia de un docente en un rango de fechas\n"
+           << "  [6] Menu de administrador\n"
+           << "  [7] Simular fecha y hora (para pruebas)\n"
            << "  [0] Salir\n\n";
 
-      switch (leerOpcion("  Seleccione una opcion: ", 0, 5)) {
+      switch (leerOpcion("  Seleccione una opcion: ", 0, 7)) {
          case 1: registrarMarca(true); break;
          case 2: registrarMarca(false); break;
          case 3: buscarDocenteArbol(); break;
-         case 4: menuAdministrador(); break;
-         case 5: simularFechaHora(); break;
+         case 4: consultarAsistencia(false); break;
+         case 5: consultarAsistencia(true); break;
+         case 6: menuAdministrador(); break;
+         case 7: simularFechaHora(); break;
          case 0: cout << "\nHasta luego.\n"; return;
       }
    }
@@ -240,6 +244,66 @@ void Menu::imprimirArbol(const NodoArbol* nodo, int nivel, const std::string& ca
    imprimirArbol(nodo->getIzquierdo(), nivel + 1, camino);
 }
 
+////////////////////////////////////////////////////////////////////////
+// Name:       Menu::consultarAsistencia(conRango)
+// Purpose:    Implementation of Menu::consultarAsistencia()
+// Parameters:
+// - conRango
+// Return:     void
+////////////////////////////////////////////////////////////////////////
+// CONSULTA en la tabla hash: pide la cedula (y, si conRango, dos fechas) y muestra
+// todos los registros del docente con su resumen.
+void Menu::consultarAsistencia(bool conRango) {
+   encabezado(conRango ? "CONSULTAR ASISTENCIA EN UN RANGO DE FECHAS" : "CONSULTAR ASISTENCIA DE UN DOCENTE");
+   actualizarReloj();                 // cierra como SIN SALIDA lo que ya vencio antes de consultar
+   const std::string cedula = leerCedula("  Cedula del docente: ");
+   std::string desde, hasta;
+   if (conRango) {
+      int diaSemana = 0;
+      desde = leerFecha("  Desde (dd/mm/aaaa): ", diaSemana);
+      hasta = leerFecha("  Hasta (dd/mm/aaaa): ", diaSemana);
+   }
+   if (!sistema.consultarAsistencia(cedula, desde, hasta)) {
+      cout << "\n  [ERROR] " << sistema.getMensaje() << "\n";
+      pausar();
+      return;
+   }
+   cout << "\n  Indice en la tabla hash: " << sistema.funcionHash(cedula) << " (de 0 a " << TAMANIO_HASH - 1 << ")\n"
+        << "  " << sistema.getMensaje() << "\n";
+   mostrarConsulta();
+   pausar();
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Menu::mostrarConsulta()
+// Purpose:    Implementation of Menu::mostrarConsulta()
+// Return:     void
+////////////////////////////////////////////////////////////////////////
+// Imprime los registros de la ultima consulta (fecha, NRC, ingreso, salida, estado)
+// y el resumen: total, puntuales, atrasos, ausencias, sin salida y % de puntualidad.
+void Menu::mostrarConsulta() const {
+   if (sistema.getConsultaTotal() == 0) return;
+   cout << "\n  " << std::left << std::setw(12) << "Fecha" << std::setw(8) << "NRC" << std::setw(13) << "Franja"
+        << std::setw(9) << "Ingreso" << std::setw(8) << "Salida" << "Estado\n";
+   for (const NodoHash* n = sistema.getConsulta(); n != nullptr; n = n->getSiguiente()) {
+      const RegistroAsistencia* r = n->getRegistro();
+      cout << "  " << std::left << std::setw(12) << r->getFecha() << std::setw(8) << r->getNrc()
+           << std::setw(13) << textoFranja(r->getFranja())
+           << std::setw(9) << (r->tieneIngreso() ? formatoHora(r->getHoraIngreso()) : "--")
+           << std::setw(8) << (r->tieneSalida() ? formatoHora(r->getHoraSalida()) : "--") << r->getEstado()
+           << (r->esSinSalida() ? " / SIN SALIDA" : (r->isActivo() ? " / EN CLASE" : "")) << "\n";
+   }
+   cout << "\n  Resumen:\n"
+        << "    Total de clases: " << sistema.getConsultaTotal() << "\n"
+        << "    Puntuales:       " << sistema.getConsultaPuntuales() << "\n"
+        << "    Atrasos:         " << sistema.getConsultaAtrasos() << "\n"
+        << "    Ausencias:       " << sistema.getConsultaAusencias() << "\n"
+        << "    Sin salida:      " << sistema.getConsultaSinSalida() << "\n"
+        << "    Puntualidad:     " << std::fixed << std::setprecision(1) << sistema.getPorcentajePuntualidad()
+        << " %\n";
+   cout.unsetf(std::ios::fixed);
+}
+
 // ---------------------------------------------------------------- administrador
 
 ////////////////////////////////////////////////////////////////////////
@@ -258,9 +322,10 @@ void Menu::menuAdministrador() {
            << "  [5] Reporte de asistencia\n"
            << "  [6] Formatear informacion\n"
            << "  [7] Cargar datos de ejemplo\n"
+           << "  [8] Ver tabla hash de asistencia\n"
            << "  [0] Volver\n\n";
 
-      switch (leerOpcion("  Seleccione una opcion: ", 0, 7)) {
+      switch (leerOpcion("  Seleccione una opcion: ", 0, 8)) {
          case 1: menuDocentes(); break;
          case 2: menuCursos(); break;
          case 3: asignarDocente(); break;
@@ -268,6 +333,7 @@ void Menu::menuAdministrador() {
          case 5: reporteAsistencia(); break;
          case 6: formatearInformacion(); break;
          case 7: cargarDatosEjemplo(); break;
+         case 8: verTablaHash(); break;
          case 0: return;
       }
    }
@@ -461,6 +527,32 @@ void Menu::reporteAsistencia() const {
    }
 
    cout << "\n  Total de registros: " << sistema.getRegistros().obtenerTamanio() << "\n";
+   pausar();
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Menu::verTablaHash()
+// Purpose:    Implementation of Menu::verTablaHash()
+// Return:     void
+////////////////////////////////////////////////////////////////////////
+// Muestra cada indice de la tabla hash con sus cedulas (y cuantos registros tiene cada
+// una) y el numero de colisiones. Al final, el total de colisiones y de cubetas usadas.
+void Menu::verTablaHash() const {
+   encabezado("TABLA HASH DE ASISTENCIA (por cedula)");
+   cout << "  Tamanio: " << TAMANIO_HASH << " cubetas. Funcion: h = (h * 37 + digito) % " << TAMANIO_HASH << "\n\n"
+        << "  " << std::left << std::setw(8) << "Indice" << std::setw(11) << "Colision." << "Cedulas (registros)\n";
+   int usadas = 0, colisiones = 0, registros = 0;
+   for (int i = 0; i < TAMANIO_HASH; ++i) {
+      const int enCubeta = sistema.contarEnCubeta(i);
+      const int colisionesCubeta = sistema.contarColisiones(i);
+      registros += enCubeta;
+      colisiones += colisionesCubeta;
+      if (enCubeta > 0) ++usadas;
+      cout << "  [" << std::right << std::setw(2) << i << "]    " << std::left << std::setw(11) << colisionesCubeta
+           << (enCubeta > 0 ? sistema.cedulasEnCubeta(i) : "-") << "\n";
+   }
+   cout << "\n  Registros: " << registros << "   Cubetas usadas: " << usadas << " de " << TAMANIO_HASH
+        << "   Colisiones: " << colisiones << "\n";
    pausar();
 }
 

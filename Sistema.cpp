@@ -47,16 +47,28 @@ void escribirMinutos(std::ostream& salida, int minutos) {
 // - rf
 // Return:     
 ////////////////////////////////////////////////////////////////////////
-Sistema::Sistema(const std::string& r, const std::string& rf) : ruta(r), rutaFeriados(rf), raizArbol(nullptr) {}
+Sistema::Sistema(const std::string& r, const std::string& rf)
+   : ruta(r), rutaFeriados(rf), raizArbol(nullptr), tablaHash(nullptr), consulta(nullptr), consultaTotal(0),
+     consultaPuntuales(0), consultaAtrasos(0), consultaAusencias(0), consultaSinSalida(0) {
+   // Cubetas de la tabla hash: un bloque dinamico de punteros, todos vacios al inicio.
+   tablaHash = new NodoHash*[TAMANIO_HASH];
+   for (int i = 0; i < TAMANIO_HASH; ++i) tablaHash[i] = nullptr;
+}
 
 ////////////////////////////////////////////////////////////////////////
 // Name:       Sistema::~Sistema()
 // Purpose:    Implementation of Sistema::~Sistema()
 // Return:     
 ////////////////////////////////////////////////////////////////////////
-// Libera todo lo creado con new que no pertenece a una lista: los nodos del arbol.
-// Se libera antes que las listas (los nodos solo apuntan a los docentes, no los borran).
+// Libera todo lo creado con new que no pertenece a una lista: el resultado de la
+// consulta, los nodos de la tabla hash, el bloque de cubetas y los nodos del arbol.
+// Se libera antes que las listas: estos nodos solo apuntan a docentes y registros,
+// no los borran (de eso se encargan las listas al destruirse).
 Sistema::~Sistema() {
+   liberarConsulta();
+   liberarHash();
+   delete[] tablaHash;               // el bloque de cubetas se creo con new[]
+   tablaHash = nullptr;
    liberarArbol(raizArbol);
    raizArbol = nullptr;
 }
@@ -382,6 +394,7 @@ int Sistema::borrarRegistrosDeDocente(const std::string& cedula) {
    while (n != nullptr) {
       Nodo<RegistroAsistencia>* siguiente = n->siguiente;
       if (n->dato->getCedulaDocente() == cedula) {
+         eliminarDelHash(n->dato);        // primero del hash (solo apunta), luego de la lista (libera)
          registros.eliminar(n);
          ++borrados;
       }
@@ -404,6 +417,7 @@ int Sistema::borrarRegistrosDeCurso(const std::string& nrc) {
    while (n != nullptr) {
       Nodo<RegistroAsistencia>* siguiente = n->siguiente;
       if (n->dato->getNrc() == nrc) {
+         eliminarDelHash(n->dato);        // primero del hash (solo apunta), luego de la lista (libera)
          registros.eliminar(n);
          ++borrados;
       }
@@ -553,8 +567,9 @@ bool Sistema::registrarIngreso(const std::string& cedula, int dia, int minutos, 
       return fallo("Ya es horario de salida; el ingreso ya no se puede registrar.");
 
    // Se crea el registro con new; la salida queda en -1 (sin registrar) y el registro activo.
-   const RegistroAsistencia* registro =
+   RegistroAsistencia* registro =
       registros.insertarFinal(new RegistroAsistencia(fecha, curso->getNrc(), cedula, franja, minutos, -1, true));
+   insertarEnHash(registro);         // el hash apunta al mismo registro de la lista
    std::string texto = "Ingreso registrado a las " + formatoHora(minutos) + " - NRC " + curso->getNrc() + " (" +
                        curso->getMateria() + "), franja " + textoFranja(franja) + ". Estado: " + registro->getEstado();
    if (minutos > limitePuntual(franja))
@@ -808,7 +823,7 @@ bool Sistema::cargarRegistro(const std::string& fecha, const std::string& nrc, c
    if (buscarRegistro(fecha, nrc, franja) != nullptr)
       return fallo("ya existe un registro para esa fecha, NRC y franja");
 
-   registros.insertarFinal(new RegistroAsistencia(fecha, nrc, cedula, franja, ingreso, salida, activo));
+   insertarEnHash(registros.insertarFinal(new RegistroAsistencia(fecha, nrc, cedula, franja, ingreso, salida, activo)));
    return exito("Registro cargado.");
 }
 
@@ -983,9 +998,11 @@ bool Sistema::guardar() {
 // Purpose:    Implementation of Sistema::formatear()
 // Return:     bool
 ////////////////////////////////////////////////////////////////////////
-// Vacia el arbol y las tres listas (libera la memoria) y borra el archivo de datos.
+// Vacia la tabla hash, el arbol y las tres listas (libera la memoria) y borra el archivo de datos.
 bool Sistema::formatear() {
-   liberarArbol(raizArbol);          // el arbol primero: apunta a los docentes de la lista
+   liberarConsulta();                // consulta, hash y arbol primero: solo apuntan a los datos
+   liberarHash();
+   liberarArbol(raizArbol);
    raizArbol = nullptr;
    docentes.vaciar();
    cursos.vaciar();
@@ -1248,4 +1265,221 @@ NodoArbol* Sistema::balancear(NodoArbol* nodo) {
       return rotarIzquierda(nodo);                      // caso RR
    }
    return nodo;
+}
+
+// ---------------------------------------------------------------- tabla hash de asistencia
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::funcionHash(cedula)
+// Purpose:    Implementation of Sistema::funcionHash()
+// Parameters:
+// - cedula
+// Return:     int
+////////////////////////////////////////////////////////////////////////
+// Metodo de Horner con base 37: h = (h * 37 + digito) % 31 para cada digito.
+// Usa todos los digitos de la cedula, asi cedulas parecidas caen en cubetas distintas.
+// La base (37) no es multiplo del tamanio (31), por eso todos los digitos cuentan.
+int Sistema::funcionHash(const std::string& cedula) const {
+   int h = 0;
+   for (char c : cedula) h = (h * 37 + (c - '0')) % TAMANIO_HASH;
+   return h < 0 ? -h : h;
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::insertarEnHash(registro)
+// Purpose:    Implementation of Sistema::insertarEnHash()
+// Parameters:
+// - registro
+// Return:     void
+////////////////////////////////////////////////////////////////////////
+// Inserta al INICIO de la cubeta (O(1)): el nodo nuevo apunta al que era el primero.
+// Si dos cedulas distintas dan el mismo indice (colision) quedan en la misma cadena.
+void Sistema::insertarEnHash(RegistroAsistencia* registro) {
+   const int indice = funcionHash(registro->getCedulaDocente());
+   tablaHash[indice] = new NodoHash(registro, tablaHash[indice]);
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::eliminarDelHash(registro)
+// Purpose:    Implementation of Sistema::eliminarDelHash()
+// Parameters:
+// - registro
+// Return:     void
+////////////////////////////////////////////////////////////////////////
+// Quita de su cubeta el nodo que apunta a ese registro y libera SOLO el nodo.
+// Como la consulta guardada podria apuntar al registro que se va a borrar, tambien se libera.
+void Sistema::eliminarDelHash(const RegistroAsistencia* registro) {
+   liberarConsulta();
+   const int indice = funcionHash(registro->getCedulaDocente());
+   NodoHash* anterior = nullptr;
+   for (NodoHash* n = tablaHash[indice]; n != nullptr; n = n->getSiguiente()) {
+      if (n->getRegistro() == registro) {
+         if (anterior == nullptr) tablaHash[indice] = n->getSiguiente();   // era el primero
+         else anterior->setSiguiente(n->getSiguiente());                   // se salta el nodo
+         delete n;
+         return;
+      }
+      anterior = n;
+   }
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::liberarHash()
+// Purpose:    Implementation of Sistema::liberarHash()
+// Return:     void
+////////////////////////////////////////////////////////////////////////
+// Borra los nodos de todas las cubetas y las deja vacias. No borra los registros
+// (son de la lista) ni el bloque de cubetas (eso lo hace el destructor con delete[]).
+void Sistema::liberarHash() {
+   for (int i = 0; i < TAMANIO_HASH; ++i) {
+      NodoHash* n = tablaHash[i];
+      while (n != nullptr) {
+         NodoHash* siguiente = n->getSiguiente();     // guardar antes de borrar
+         delete n;
+         n = siguiente;
+      }
+      tablaHash[i] = nullptr;
+   }
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::liberarConsulta()
+// Purpose:    Implementation of Sistema::liberarConsulta()
+// Return:     void
+////////////////////////////////////////////////////////////////////////
+// Borra la cadena del resultado de la ultima consulta y pone los contadores en 0.
+void Sistema::liberarConsulta() {
+   while (consulta != nullptr) {
+      NodoHash* siguiente = consulta->getSiguiente();
+      delete consulta;
+      consulta = siguiente;
+   }
+   consultaTotal = consultaPuntuales = consultaAtrasos = consultaAusencias = consultaSinSalida = 0;
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::consultarAsistencia(cedula, desde, hasta)
+// Purpose:    Implementation of Sistema::consultarAsistencia()
+// Parameters:
+// - cedula
+// - desde
+// - hasta
+// Return:     bool
+////////////////////////////////////////////////////////////////////////
+// CONSULTA: calcula el indice con funcionHash y recorre SOLO esa cubeta. Descarta los
+// registros de otras cedulas (colisiones) y los que estan fuera del rango de fechas.
+// Arma una cadena nueva de NodoHash con el resultado (apuntan a los mismos registros) y
+// cuenta puntuales, atrasos, ausencias y sin salida.
+bool Sistema::consultarAsistencia(const std::string& cedula, const std::string& desde, const std::string& hasta) {
+   liberarConsulta();
+   std::string motivo = motivoCedulaInvalida(cedula);
+   if (!motivo.empty()) return fallo(motivo);
+   if (!desde.empty() && !validarFecha(desde)) return fallo("La fecha inicial no es valida: " + motivoFechaInvalida(desde));
+   if (!hasta.empty() && !validarFecha(hasta)) return fallo("La fecha final no es valida: " + motivoFechaInvalida(hasta));
+   const int inicio = desde.empty() ? 0 : fechaAEntero(desde);
+   const int fin = hasta.empty() ? 99999999 : fechaAEntero(hasta);
+   if (inicio > fin) return fallo("La fecha inicial (" + desde + ") es posterior a la final (" + hasta + ").");
+   const Docente* docente = obtenerDocente(cedula);
+   if (docente == nullptr) return fallo("No existe un docente con la cedula " + cedula + ".");
+
+   // La cubeta tiene los registros del mas reciente al mas antiguo (se insertan al inicio);
+   // al copiarlos tambien al inicio, el resultado queda del mas antiguo al mas reciente.
+   for (NodoHash* n = tablaHash[funcionHash(cedula)]; n != nullptr; n = n->getSiguiente()) {
+      RegistroAsistencia* r = n->getRegistro();
+      if (r->getCedulaDocente() != cedula) continue;              // colision: otra cedula
+      const int dia = fechaAEntero(r->getFecha());
+      if (dia < inicio || dia > fin) continue;                    // fuera del rango
+      consulta = new NodoHash(r, consulta);
+      ++consultaTotal;
+      if (!r->tieneIngreso()) ++consultaAusencias;
+      else if (r->getHoraIngreso() <= limitePuntual(r->getFranja())) ++consultaPuntuales;
+      else ++consultaAtrasos;
+      if (r->esSinSalida()) ++consultaSinSalida;
+   }
+   if (consultaTotal == 0)
+      return exito(docente->nombreCompleto() + " no tiene registros de asistencia" +
+                   (desde.empty() ? std::string(".") : " entre " + desde + " y " + hasta + "."));
+   return exito(docente->nombreCompleto() + ": " + std::to_string(consultaTotal) + " registro(s) encontrado(s).");
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::getPorcentajePuntualidad()
+// Purpose:    Implementation of Sistema::getPorcentajePuntualidad()
+// Return:     double
+////////////////////////////////////////////////////////////////////////
+// Porcentaje de clases puntuales sobre el total de la ultima consulta (0 si no hay clases).
+double Sistema::getPorcentajePuntualidad() const {
+   return consultaTotal > 0 ? consultaPuntuales * 100.0 / consultaTotal : 0.0;
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::getCubeta(indice)
+// Purpose:    Implementation of Sistema::getCubeta()
+// Parameters:
+// - indice
+// Return:     const NodoHash*
+////////////////////////////////////////////////////////////////////////
+// Primer nodo de la cubeta (nullptr si esta vacia o el indice no existe).
+const NodoHash* Sistema::getCubeta(int indice) const {
+   if (indice < 0 || indice >= TAMANIO_HASH) return nullptr;
+   return tablaHash[indice];
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::contarEnCubeta(indice)
+// Purpose:    Implementation of Sistema::contarEnCubeta()
+// Parameters:
+// - indice
+// Return:     int
+////////////////////////////////////////////////////////////////////////
+// Cantidad de registros (nodos) en la cubeta.
+int Sistema::contarEnCubeta(int indice) const {
+   int cantidad = 0;
+   for (const NodoHash* n = getCubeta(indice); n != nullptr; n = n->getSiguiente()) ++cantidad;
+   return cantidad;
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::contarColisiones(indice)
+// Purpose:    Implementation of Sistema::contarColisiones()
+// Parameters:
+// - indice
+// Return:     int
+////////////////////////////////////////////////////////////////////////
+// Colisiones de la cubeta: cedulas DISTINTAS que comparten el indice, menos una.
+// Varios registros de la misma cedula no son colision (es la misma clave).
+// Para contar cedulas distintas, se cuenta cada cedula solo en su primera aparicion.
+int Sistema::contarColisiones(int indice) const {
+   int distintas = 0;
+   for (const NodoHash* n = getCubeta(indice); n != nullptr; n = n->getSiguiente()) {
+      bool repetida = false;
+      for (const NodoHash* m = getCubeta(indice); m != n; m = m->getSiguiente())
+         if (m->getRegistro()->getCedulaDocente() == n->getRegistro()->getCedulaDocente()) repetida = true;
+      if (!repetida) ++distintas;
+   }
+   return distintas > 1 ? distintas - 1 : 0;
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::cedulasEnCubeta(indice)
+// Purpose:    Implementation of Sistema::cedulasEnCubeta()
+// Parameters:
+// - indice
+// Return:     std::string
+////////////////////////////////////////////////////////////////////////
+// Cedulas distintas de la cubeta con su cantidad de registros: "1710034065(3) 0912345675(1)".
+std::string Sistema::cedulasEnCubeta(int indice) const {
+   std::string texto;
+   for (const NodoHash* n = getCubeta(indice); n != nullptr; n = n->getSiguiente()) {
+      const std::string& cedula = n->getRegistro()->getCedulaDocente();
+      bool repetida = false;
+      for (const NodoHash* m = getCubeta(indice); m != n; m = m->getSiguiente())
+         if (m->getRegistro()->getCedulaDocente() == cedula) repetida = true;
+      if (repetida) continue;
+      int cantidad = 0;
+      for (const NodoHash* m = n; m != nullptr; m = m->getSiguiente())
+         if (m->getRegistro()->getCedulaDocente() == cedula) ++cantidad;
+      texto += (texto.empty() ? "" : " ") + cedula + "(" + std::to_string(cantidad) + ")";
+   }
+   return texto;
 }
