@@ -47,7 +47,19 @@ void escribirMinutos(std::ostream& salida, int minutos) {
 // - rf
 // Return:     
 ////////////////////////////////////////////////////////////////////////
-Sistema::Sistema(const std::string& r, const std::string& rf) : ruta(r), rutaFeriados(rf) {}
+Sistema::Sistema(const std::string& r, const std::string& rf) : ruta(r), rutaFeriados(rf), raizArbol(nullptr) {}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::~Sistema()
+// Purpose:    Implementation of Sistema::~Sistema()
+// Return:     
+////////////////////////////////////////////////////////////////////////
+// Libera todo lo creado con new que no pertenece a una lista: los nodos del arbol.
+// Se libera antes que las listas (los nodos solo apuntan a los docentes, no los borran).
+Sistema::~Sistema() {
+   liberarArbol(raizArbol);
+   raizArbol = nullptr;
+}
 
 // ---------------------------------------------------------------- consultas
 
@@ -87,10 +99,11 @@ Nodo<Curso>* Sistema::buscarNodoCurso(const std::string& nrc) const {
 // - cedula
 // Return:     const Docente*
 ////////////////////////////////////////////////////////////////////////
-// Busca un docente por cedula recorriendo la lista. nullptr si no existe.
+// Busca un docente por cedula en el ARBOL binario de busqueda (ya no recorre la lista).
+// Asi cada ingreso, salida, asignacion y validacion usa el arbol. nullptr si no existe.
 const Docente* Sistema::obtenerDocente(const std::string& cedula) const {
-   Nodo<Docente>* nodo = buscarNodoDocente(cedula);
-   return nodo != nullptr ? nodo->dato : nullptr;
+   int comparaciones = 0;
+   return buscarEnArbol(cedula, comparaciones);
 }
 
 ////////////////////////////////////////////////////////////////////////
@@ -196,8 +209,38 @@ bool Sistema::registrarDocente(const std::string& cedula, const std::string& nom
    if (!motivo.empty()) return fallo(motivo);
    if (obtenerDocente(cedula) != nullptr) return fallo("Ya existe un docente registrado con la cedula " + cedula + ". Ingrese otra cedula.");
 
-   docentes.insertarFinal(new Docente(cedula, nombres, apellidos));
+   // El docente vive en la lista (es su duenia); el arbol solo guarda un puntero a el.
+   Docente* docente = docentes.insertarFinal(new Docente(cedula, nombres, apellidos));
+   raizArbol = insertarEnArbol(raizArbol, docente);
    return exito("Docente registrado correctamente.");
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::modificarDocente(cedula, nombres, apellidos)
+// Purpose:    Implementation of Sistema::modificarDocente()
+// Parameters:
+// - cedula
+// - nombres
+// - apellidos
+// Return:     bool
+////////////////////////////////////////////////////////////////////////
+// Cambia los nombres y apellidos de un docente. La cedula no cambia porque es la clave
+// del arbol: el nodo sigue en el mismo lugar y apunta al mismo docente.
+bool Sistema::modificarDocente(const std::string& cedula, const std::string& nombres,
+                               const std::string& apellidos) {
+   std::string motivo = motivoCedulaInvalida(cedula);
+   if (!motivo.empty()) return fallo(motivo);
+   motivo = motivoTextoInvalido(nombres, "Nombres", MAX_NOMBRE, "Carlos");
+   if (!motivo.empty()) return fallo(motivo);
+   motivo = motivoTextoInvalido(apellidos, "Apellidos", MAX_NOMBRE, "Mendoza");
+   if (!motivo.empty()) return fallo(motivo);
+   int comparaciones = 0;
+   Docente* docente = buscarEnArbol(raizArbol, cedula, comparaciones);
+   if (docente == nullptr) return fallo("No existe un docente con la cedula " + cedula + ". Ingrese una cedula registrada.");
+
+   docente->setNombres(nombres);
+   docente->setApellidos(apellidos);
+   return exito("Docente modificado: " + docente->nombreCompleto() + " (cedula " + cedula + ").");
 }
 
 ////////////////////////////////////////////////////////////////////////
@@ -394,6 +437,8 @@ bool Sistema::eliminarDocente(const std::string& cedula) {
       }
    }
    int registrosBorrados = borrarRegistrosDeDocente(cedula);
+   // Primero se quita del arbol (que solo apunta) y despues de la lista (que libera al docente).
+   raizArbol = eliminarDelArbol(raizArbol, cedula);
    docentes.eliminar(nodo);
 
    return exito("Docente " + nombre + " eliminado. Cursos que quedaron sin docente: " +
@@ -938,10 +983,269 @@ bool Sistema::guardar() {
 // Purpose:    Implementation of Sistema::formatear()
 // Return:     bool
 ////////////////////////////////////////////////////////////////////////
-// Vacia las tres listas (libera la memoria) y borra el archivo de datos.
+// Vacia el arbol y las tres listas (libera la memoria) y borra el archivo de datos.
 bool Sistema::formatear() {
+   liberarArbol(raizArbol);          // el arbol primero: apunta a los docentes de la lista
+   raizArbol = nullptr;
    docentes.vaciar();
    cursos.vaciar();
    registros.vaciar();
    return std::remove(ruta.c_str()) == 0;
+}
+
+// ---------------------------------------------------------------- arbol binario de busqueda (AVL)
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::buscarEnArbol(cedula, comparaciones)
+// Purpose:    Implementation of Sistema::buscarEnArbol()
+// Parameters:
+// - cedula
+// - comparaciones
+// Return:     const Docente*
+////////////////////////////////////////////////////////////////////////
+// BUSCAR: empieza en la raiz. Devuelve el docente o nullptr; en "comparaciones" deja
+// cuantos nodos reviso (sirve para mostrar que el arbol busca en O(log n)).
+const Docente* Sistema::buscarEnArbol(const std::string& cedula, int& comparaciones) const {
+   comparaciones = 0;
+   return buscarEnArbol(raizArbol, cedula, comparaciones);
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::buscarEnArbol(nodo, cedula, comparaciones)
+// Purpose:    Implementation of Sistema::buscarEnArbol()
+// Parameters:
+// - nodo
+// - cedula
+// - comparaciones
+// Return:     Docente*
+////////////////////////////////////////////////////////////////////////
+// Recursivo: si la cedula es menor baja por la izquierda, si es mayor por la derecha.
+// Las cedulas tienen siempre 10 digitos, asi que compararlas como texto da el mismo
+// orden que compararlas como numeros.
+Docente* Sistema::buscarEnArbol(const NodoArbol* nodo, const std::string& cedula, int& comparaciones) const {
+   if (nodo == nullptr) return nullptr;                 // se llego a una hoja: no existe
+   ++comparaciones;
+   const std::string& actual = nodo->getDocente()->getCedula();
+   if (cedula == actual) return nodo->getDocente();
+   if (cedula < actual) return buscarEnArbol(nodo->getIzquierdo(), cedula, comparaciones);
+   return buscarEnArbol(nodo->getDerecho(), cedula, comparaciones);
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::caminoEnArbol(cedula)
+// Purpose:    Implementation of Sistema::caminoEnArbol()
+// Parameters:
+// - cedula
+// Return:     std::string
+////////////////////////////////////////////////////////////////////////
+// Cedulas de los nodos que visita la busqueda, desde la raiz: "1710034065 -> 0912345675".
+std::string Sistema::caminoEnArbol(const std::string& cedula) const {
+   std::string camino;
+   const NodoArbol* nodo = raizArbol;
+   while (nodo != nullptr) {
+      const std::string& actual = nodo->getDocente()->getCedula();
+      camino += (camino.empty() ? "" : " -> ") + actual;
+      if (cedula == actual) break;
+      nodo = (cedula < actual) ? nodo->getIzquierdo() : nodo->getDerecho();
+   }
+   return camino;
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::insertarEnArbol(nodo, docente)
+// Purpose:    Implementation of Sistema::insertarEnArbol()
+// Parameters:
+// - nodo
+// - docente
+// Return:     NodoArbol*
+////////////////////////////////////////////////////////////////////////
+// INSERTAR (recursivo): baja como en la busqueda hasta un lugar vacio y ahi crea el
+// nodo con new. Al volver de la recursion actualiza alturas y rebalancea (AVL).
+// Devuelve la raiz (posiblemente nueva) del subarbol.
+NodoArbol* Sistema::insertarEnArbol(NodoArbol* nodo, Docente* docente) {
+   if (nodo == nullptr) return new NodoArbol(docente);
+   const std::string& cedula = docente->getCedula();
+   const std::string& actual = nodo->getDocente()->getCedula();
+   if (cedula < actual) nodo->setIzquierdo(insertarEnArbol(nodo->getIzquierdo(), docente));
+   else if (cedula > actual) nodo->setDerecho(insertarEnArbol(nodo->getDerecho(), docente));
+   else return nodo;                                    // cedula repetida: no se inserta
+   return balancear(nodo);
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::eliminarDelArbol(nodo, cedula)
+// Purpose:    Implementation of Sistema::eliminarDelArbol()
+// Parameters:
+// - nodo
+// - cedula
+// Return:     NodoArbol*
+////////////////////////////////////////////////////////////////////////
+// ELIMINAR (recursivo). Tres casos:
+//  - hoja: se borra el nodo;
+//  - un hijo: el hijo toma su lugar;
+//  - dos hijos: el nodo copia el docente de su sucesor (el menor del subarbol derecho)
+//    y luego se elimina ese sucesor del subarbol derecho.
+// Solo se hace delete del NodoArbol, nunca del Docente (lo libera la lista).
+NodoArbol* Sistema::eliminarDelArbol(NodoArbol* nodo, const std::string& cedula) {
+   if (nodo == nullptr) return nullptr;                 // no estaba en el arbol
+   const std::string& actual = nodo->getDocente()->getCedula();
+   if (cedula < actual) {
+      nodo->setIzquierdo(eliminarDelArbol(nodo->getIzquierdo(), cedula));
+   } else if (cedula > actual) {
+      nodo->setDerecho(eliminarDelArbol(nodo->getDerecho(), cedula));
+   } else if (nodo->getIzquierdo() == nullptr || nodo->getDerecho() == nullptr) {
+      // Hoja o un solo hijo: el hijo (o nullptr) reemplaza al nodo.
+      NodoArbol* hijo = (nodo->getIzquierdo() != nullptr) ? nodo->getIzquierdo() : nodo->getDerecho();
+      delete nodo;
+      return hijo;
+   } else {
+      // Dos hijos: el sucesor es el nodo mas a la izquierda del subarbol derecho.
+      NodoArbol* sucesor = nodo->getDerecho();
+      while (sucesor->getIzquierdo() != nullptr) sucesor = sucesor->getIzquierdo();
+      nodo->setDocente(sucesor->getDocente());
+      nodo->setDerecho(eliminarDelArbol(nodo->getDerecho(), sucesor->getDocente()->getCedula()));
+   }
+   return balancear(nodo);
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::liberarArbol(nodo)
+// Purpose:    Implementation of Sistema::liberarArbol()
+// Parameters:
+// - nodo
+// Return:     void
+////////////////////////////////////////////////////////////////////////
+// Borra todos los nodos en postorden (primero los hijos, luego el nodo).
+// No borra a los docentes: son de la lista.
+void Sistema::liberarArbol(NodoArbol* nodo) {
+   if (nodo == nullptr) return;
+   liberarArbol(nodo->getIzquierdo());
+   liberarArbol(nodo->getDerecho());
+   delete nodo;
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::alturaArbol(nodo)
+// Purpose:    Implementation of Sistema::alturaArbol()
+// Parameters:
+// - nodo
+// Return:     int
+////////////////////////////////////////////////////////////////////////
+// Altura real del subarbol calculada recursivamente (0 si esta vacio, 1 si es una hoja).
+int Sistema::alturaArbol(const NodoArbol* nodo) const {
+   if (nodo == nullptr) return 0;
+   const int izquierda = alturaArbol(nodo->getIzquierdo());
+   const int derecha = alturaArbol(nodo->getDerecho());
+   return 1 + (izquierda > derecha ? izquierda : derecha);
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::contarNodosArbol(nodo)
+// Purpose:    Implementation of Sistema::contarNodosArbol()
+// Parameters:
+// - nodo
+// Return:     int
+////////////////////////////////////////////////////////////////////////
+// Cantidad de nodos del subarbol (recursivo).
+int Sistema::contarNodosArbol(const NodoArbol* nodo) const {
+   if (nodo == nullptr) return 0;
+   return 1 + contarNodosArbol(nodo->getIzquierdo()) + contarNodosArbol(nodo->getDerecho());
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::altura(nodo)
+// Purpose:    Implementation of Sistema::altura()
+// Parameters:
+// - nodo
+// Return:     int
+////////////////////////////////////////////////////////////////////////
+// Altura guardada en el nodo (0 si es nullptr). Es O(1), por eso la usa el balanceo.
+int Sistema::altura(const NodoArbol* nodo) const { return nodo != nullptr ? nodo->getAltura() : 0; }
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::actualizarAltura(nodo)
+// Purpose:    Implementation of Sistema::actualizarAltura()
+// Parameters:
+// - nodo
+// Return:     void
+////////////////////////////////////////////////////////////////////////
+// Recalcula la altura del nodo a partir de la de sus hijos.
+void Sistema::actualizarAltura(NodoArbol* nodo) {
+   const int izquierda = altura(nodo->getIzquierdo());
+   const int derecha = altura(nodo->getDerecho());
+   nodo->setAltura(1 + (izquierda > derecha ? izquierda : derecha));
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::factorBalance(nodo)
+// Purpose:    Implementation of Sistema::factorBalance()
+// Parameters:
+// - nodo
+// Return:     int
+////////////////////////////////////////////////////////////////////////
+// Altura izquierda - altura derecha. En un AVL siempre queda entre -1 y 1.
+int Sistema::factorBalance(const NodoArbol* nodo) const {
+   return nodo != nullptr ? altura(nodo->getIzquierdo()) - altura(nodo->getDerecho()) : 0;
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::rotarDerecha(nodo)
+// Purpose:    Implementation of Sistema::rotarDerecha()
+// Parameters:
+// - nodo
+// Return:     NodoArbol*
+////////////////////////////////////////////////////////////////////////
+// Rotacion simple a la derecha (el hijo izquierdo sube): "izq" pasa a ser la raiz,
+// "nodo" pasa a ser su hijo derecho y el subarbol derecho de "izq" (B) pasa a ser
+// el hijo izquierdo de "nodo".
+//    antes:  nodo(izq(A, B), C)      despues:  izq(A, nodo(B, C))
+NodoArbol* Sistema::rotarDerecha(NodoArbol* nodo) {
+   NodoArbol* izquierdo = nodo->getIzquierdo();
+   nodo->setIzquierdo(izquierdo->getDerecho());
+   izquierdo->setDerecho(nodo);
+   actualizarAltura(nodo);
+   actualizarAltura(izquierdo);
+   return izquierdo;
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::rotarIzquierda(nodo)
+// Purpose:    Implementation of Sistema::rotarIzquierda()
+// Parameters:
+// - nodo
+// Return:     NodoArbol*
+////////////////////////////////////////////////////////////////////////
+// Rotacion simple a la izquierda (el hijo derecho sube). Es el espejo de rotarDerecha.
+NodoArbol* Sistema::rotarIzquierda(NodoArbol* nodo) {
+   NodoArbol* derecho = nodo->getDerecho();
+   nodo->setDerecho(derecho->getIzquierdo());
+   derecho->setIzquierdo(nodo);
+   actualizarAltura(nodo);
+   actualizarAltura(derecho);
+   return derecho;
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::balancear(nodo)
+// Purpose:    Implementation of Sistema::balancear()
+// Parameters:
+// - nodo
+// Return:     NodoArbol*
+////////////////////////////////////////////////////////////////////////
+// Actualiza la altura y, si el nodo quedo desbalanceado (factor 2 o -2), aplica la
+// rotacion que corresponde: simple (LL, RR) o doble (LR, RL). Devuelve la nueva raiz.
+NodoArbol* Sistema::balancear(NodoArbol* nodo) {
+   actualizarAltura(nodo);
+   const int factor = factorBalance(nodo);
+   if (factor > 1) {                                    // cargado a la izquierda
+      if (factorBalance(nodo->getIzquierdo()) < 0)      // caso LR: primero rotar el hijo
+         nodo->setIzquierdo(rotarIzquierda(nodo->getIzquierdo()));
+      return rotarDerecha(nodo);                        // caso LL
+   }
+   if (factor < -1) {                                   // cargado a la derecha
+      if (factorBalance(nodo->getDerecho()) > 0)        // caso RL: primero rotar el hijo
+         nodo->setDerecho(rotarDerecha(nodo->getDerecho()));
+      return rotarIzquierda(nodo);                      // caso RR
+   }
+   return nodo;
 }

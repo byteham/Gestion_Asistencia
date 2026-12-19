@@ -1,7 +1,8 @@
 /***********************************************************************
  * Module:  Entidades.h
  * Author:  Usuario
- * Purpose: Declaration of the classes Docente, Horario, Curso y RegistroAsistencia
+ * Purpose: Declaration of the classes Docente, Horario, Curso, RegistroAsistencia
+ *          y de las clases de nodo NodoArbol (y luego NodoHash, Vertice, Arista)
  ***********************************************************************/
 
 #if !defined(__Asistencia_Entidades_h)
@@ -25,11 +26,44 @@ public:
    const std::string& getNombres() const { return nombres_; }
    const std::string& getApellidos() const { return apellidos_; }
    std::string nombreCompleto() const { return nombres_ + " " + apellidos_; }   // "Carlos Mendoza"
+   // La cedula no tiene setter: es la clave del arbol, cambiarla lo desordenaria.
+   void setNombres(const std::string& nombres) { nombres_ = nombres; }
+   void setApellidos(const std::string& apellidos) { apellidos_ = apellidos; }
 
 private:
    std::string cedula_;
    std::string nombres_;
    std::string apellidos_;
+};
+
+// ---------------------------------------------------------------------
+// NodoArbol: nodo del arbol binario de busqueda (AVL) de docentes, ordenado
+// por cedula. Solo guarda datos y punteros; toda la logica (insertar, buscar,
+// eliminar, rotar) esta en Sistema.
+// No es dueno del docente: el Docente vive en la ListaDoble de Sistema, por eso
+// al borrar un NodoArbol NO se borra su docente.
+// Se crea siempre con new.
+// ---------------------------------------------------------------------
+class NodoArbol
+{
+public:
+   explicit NodoArbol(Docente* docente)
+      : docente_(docente), izquierdo_(nullptr), derecho_(nullptr), altura_(1) {}
+
+   Docente* getDocente() const { return docente_; }
+   NodoArbol* getIzquierdo() const { return izquierdo_; }
+   NodoArbol* getDerecho() const { return derecho_; }
+   int getAltura() const { return altura_; }
+   void setDocente(Docente* docente) { docente_ = docente; }
+   void setIzquierdo(NodoArbol* izquierdo) { izquierdo_ = izquierdo; }
+   void setDerecho(NodoArbol* derecho) { derecho_ = derecho; }
+   void setAltura(int altura) { altura_ = altura; }
+
+private:
+   Docente* docente_;        // docente de este nodo (no es dueno)
+   NodoArbol* izquierdo_;    // cedulas menores
+   NodoArbol* derecho_;      // cedulas mayores
+   int altura_;              // altura del subarbol (una hoja mide 1), para balancear como AVL
 };
 
 // ---------------------------------------------------------------------

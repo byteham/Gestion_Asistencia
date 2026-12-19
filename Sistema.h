@@ -33,13 +33,22 @@
 //   dd/mm/aaaa|Nombre     solo ese anio
 // Al cargar, cada linea pasa por las mismas validaciones que el menu: una
 // linea invalida se ignora y se avisa, pero el programa nunca se cae.
+//
+// Arbol binario de busqueda (AVL) de docentes por cedula (solo para BUSCAR):
+// raizArbol apunta a objetos NodoArbol creados con new. Cada nodo apunta a un
+// Docente de la lista "docentes" (no es dueno). obtenerDocente busca en el arbol.
 class Sistema
 {
 public:
    explicit Sistema(const std::string& ruta, const std::string& rutaFeriados = "feriados.txt");
+   ~Sistema();                                    // libera el arbol (las listas se liberan solas)
+   // No se copia: dos sistemas liberarian los mismos nodos.
+   Sistema(const Sistema&) = delete;
+   Sistema& operator=(const Sistema&) = delete;
 
    // --- Administrador ---
    bool registrarDocente(const std::string& cedula, const std::string& nombres, const std::string& apellidos);
+   bool modificarDocente(const std::string& cedula, const std::string& nombres, const std::string& apellidos);
    bool crearCurso(const std::string& nrc, const std::string& materia);
    bool asignarDocente(const std::string& nrc, const std::string& cedula);
    bool agregarHorario(const std::string& nrc, int dia, int franja);
@@ -62,6 +71,14 @@ public:
    int cargarFeriados();     // lee feriados.txt (lo crea con los de Ecuador si no existe); devuelve cuantos cargo
    bool esFeriado(const std::string& fecha, std::string& nombre) const;
    bool validarDiaLaborable(const std::string& fecha, int diaSemana);   // false si es sabado, domingo o feriado
+
+   // --- Arbol binario de busqueda de docentes (BUSCAR) ---
+   // Busca por cedula desde la raiz; en "comparaciones" deja cuantos nodos reviso.
+   const Docente* buscarEnArbol(const std::string& cedula, int& comparaciones) const;
+   std::string caminoEnArbol(const std::string& cedula) const;   // "1710034065 -> 0912345675"
+   int alturaArbol(const NodoArbol* nodo) const;                 // altura real (recursiva), 0 si vacio
+   int contarNodosArbol(const NodoArbol* nodo) const;
+   const NodoArbol* getRaizArbol() const { return raizArbol; }   // solo lectura (para Graficos y Menu)
 
    // --- Archivo ---
    int cargar();        // -1 si el archivo no existe; si no, cantidad de lineas ignoradas
@@ -89,6 +106,7 @@ private:
    ListaDoble<RegistroAsistencia> registros;
    ListaDoble<std::string> avisos;
    ListaDoble<std::string> feriados;            // cada linea valida de feriados.txt: "25/12|Navidad"
+   NodoArbol* raizArbol;                        // raiz del arbol AVL de docentes (nullptr si esta vacio)
 
    // Guardan el mensaje y devuelven false / true, para escribir "return fallo(...)" en una linea.
    bool fallo(const std::string& texto) { mensaje = texto; return false; }
@@ -111,6 +129,18 @@ private:
    bool cargarRegistro(const std::string& fecha, const std::string& nrc, const std::string& cedula,
                        int franja, int ingreso, int salida, bool activo);
    bool procesarLinea(const std::string& linea);
+
+   // Arbol AVL: metodos recursivos. Insertar y eliminar devuelven la nueva raiz del subarbol.
+   Docente* buscarEnArbol(const NodoArbol* nodo, const std::string& cedula, int& comparaciones) const;
+   NodoArbol* insertarEnArbol(NodoArbol* nodo, Docente* docente);
+   NodoArbol* eliminarDelArbol(NodoArbol* nodo, const std::string& cedula);
+   void liberarArbol(NodoArbol* nodo);
+   int altura(const NodoArbol* nodo) const;               // altura guardada en el nodo (0 si es nullptr)
+   void actualizarAltura(NodoArbol* nodo);
+   int factorBalance(const NodoArbol* nodo) const;        // altura izquierda - altura derecha
+   NodoArbol* rotarDerecha(NodoArbol* nodo);
+   NodoArbol* rotarIzquierda(NodoArbol* nodo);
+   NodoArbol* balancear(NodoArbol* nodo);
 };
 
 #endif

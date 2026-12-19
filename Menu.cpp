@@ -114,15 +114,17 @@ void Menu::ejecutar() {
            << (horaSimulada ? "  (SIMULADA)" : "") << "\n\n"
            << "  [1] Registrar ingreso\n"
            << "  [2] Registrar salida\n"
-           << "  [3] Menu de administrador\n"
-           << "  [4] Simular fecha y hora (para pruebas)\n"
+           << "  [3] Buscar docente por cedula (arbol binario)\n"
+           << "  [4] Menu de administrador\n"
+           << "  [5] Simular fecha y hora (para pruebas)\n"
            << "  [0] Salir\n\n";
 
-      switch (leerOpcion("  Seleccione una opcion: ", 0, 4)) {
+      switch (leerOpcion("  Seleccione una opcion: ", 0, 5)) {
          case 1: registrarMarca(true); break;
          case 2: registrarMarca(false); break;
-         case 3: menuAdministrador(); break;
-         case 4: simularFechaHora(); break;
+         case 3: buscarDocenteArbol(); break;
+         case 4: menuAdministrador(); break;
+         case 5: simularFechaHora(); break;
          case 0: cout << "\nHasta luego.\n"; return;
       }
    }
@@ -180,6 +182,62 @@ void Menu::simularFechaHora() {
    horaSimulada = true;
    cout << "\n  Fecha y hora simuladas configuradas.\n";
    pausar();
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Menu::buscarDocenteArbol()
+// Purpose:    Implementation of Menu::buscarDocenteArbol()
+// Return:     void
+////////////////////////////////////////////////////////////////////////
+// BUSCAR en el arbol binario: muestra los datos del docente, cuantas comparaciones
+// hizo el arbol y el camino recorrido desde la raiz, y dibuja el arbol en texto.
+void Menu::buscarDocenteArbol() {
+   encabezado("BUSCAR DOCENTE EN EL ARBOL");
+   const NodoArbol* raiz = sistema.getRaizArbol();
+   if (raiz == nullptr) {
+      cout << "  El arbol esta vacio: no hay docentes registrados.\n";
+      pausar();
+      return;
+   }
+   const std::string cedula = leerCedula("  Cedula a buscar: ");
+   ultimaCedulaBuscada = cedula;
+   int comparaciones = 0;
+   const Docente* docente = sistema.buscarEnArbol(cedula, comparaciones);
+
+   if (docente == nullptr) cout << "\n  [ERROR] No existe un docente con la cedula " << cedula << ".\n";
+   else {
+      cout << "\n  Docente encontrado:\n";
+      mostrarDocente(docente);
+   }
+   const std::string camino = sistema.caminoEnArbol(cedula);
+   cout << "\n  Comparaciones en el arbol: " << comparaciones
+        << "  (docentes: " << sistema.contarNodosArbol(raiz) << ", altura: " << sistema.alturaArbol(raiz) << ")\n"
+        << "  Camino desde la raiz: " << camino << "\n"
+        << "\n  Arbol (girado: la raiz a la izquierda, los mayores arriba; * = camino recorrido):\n\n";
+   imprimirArbol(raiz, 0, camino);
+   pausar();
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Menu::imprimirArbol(nodo, nivel, camino)
+// Purpose:    Implementation of Menu::imprimirArbol()
+// Parameters:
+// - nodo
+// - nivel
+// - camino
+// Return:     void
+////////////////////////////////////////////////////////////////////////
+// Dibuja el arbol en la consola girado 90 grados (recorrido inorden inverso:
+// derecho, nodo, izquierdo). Cada nivel se sangra 6 espacios. Los nodos del
+// camino de la ultima busqueda se marcan con *.
+void Menu::imprimirArbol(const NodoArbol* nodo, int nivel, const std::string& camino) const {
+   if (nodo == nullptr) return;
+   imprimirArbol(nodo->getDerecho(), nivel + 1, camino);
+   const std::string& cedula = nodo->getDocente()->getCedula();
+   const bool enCamino = camino.find(cedula) != std::string::npos;
+   cout << "  " << std::string(nivel * 6, ' ') << (enCamino ? "*" : " ") << cedula << " ("
+        << nodo->getDocente()->getApellidos() << ")\n";
+   imprimirArbol(nodo->getIzquierdo(), nivel + 1, camino);
 }
 
 // ---------------------------------------------------------------- administrador
@@ -483,7 +541,7 @@ void Menu::mostrarCurso(const Curso* curso) const {
 // Purpose:    Implementation of Menu::menuDocentes()
 // Return:     void
 ////////////////////////////////////////////////////////////////////////
-// Submenu de docentes: buscar, insertar, eliminar e imprimir.
+// Submenu de docentes: buscar, insertar, eliminar, imprimir y modificar.
 void Menu::menuDocentes() {
    while (true) {
       encabezado("GESTION DE DOCENTES");
@@ -491,13 +549,15 @@ void Menu::menuDocentes() {
            << "  [2] Insertar docente\n"
            << "  [3] Eliminar docente\n"
            << "  [4] Imprimir docentes\n"
+           << "  [5] Modificar docente\n"
            << "  [0] Volver\n\n";
 
-      switch (leerOpcion("  Seleccione una opcion: ", 0, 4)) {
+      switch (leerOpcion("  Seleccione una opcion: ", 0, 5)) {
          case 1: buscarDocente(); break;
          case 2: registrarDocente(); break;
          case 3: eliminarDocente(); break;
          case 4: listarDocentes(); break;
+         case 5: modificarDocente(); break;
          case 0: return;
       }
    }
@@ -517,7 +577,9 @@ void Menu::buscarDocente() {
       return;
    }
    const std::string cedula = leerCedula("  Cedula del docente a buscar: ");
-   const Docente* docente = sistema.obtenerDocente(cedula);
+   int comparaciones = 0;
+   const Docente* docente = sistema.buscarEnArbol(cedula, comparaciones);   // busca en el arbol
+   ultimaCedulaBuscada = cedula;
    if (docente == nullptr) {
       cout << "\n  [ERROR] No existe un docente con la cedula " << cedula
            << ". Ingrese una cedula registrada (use la opcion Imprimir docentes para verlas).\n";
@@ -525,6 +587,7 @@ void Menu::buscarDocente() {
       cout << "\n  Docente encontrado:\n";
       mostrarDocente(docente);
    }
+   cout << "  Comparaciones en el arbol: " << comparaciones << "\n";
    pausar();
 }
 
@@ -560,6 +623,30 @@ void Menu::eliminarDocente() {
       return;
    }
    mostrarResultado(sistema.eliminarDocente(cedula));
+   pausar();
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Menu::modificarDocente()
+// Purpose:    Implementation of Menu::modificarDocente()
+// Return:     void
+////////////////////////////////////////////////////////////////////////
+// MODIFICAR: pide la cedula (la clave no cambia) y los nuevos nombres y apellidos.
+void Menu::modificarDocente() {
+   encabezado("MODIFICAR DOCENTE");
+   const std::string cedula = leerCedula("  Cedula del docente a modificar: ");
+   const Docente* docente = sistema.obtenerDocente(cedula);
+   if (docente == nullptr) {
+      cout << "\n  [ERROR] No existe un docente con la cedula " << cedula << ".\n";
+      pausar();
+      return;
+   }
+   cout << "\n  Datos actuales:\n";
+   mostrarDocente(docente);
+   cout << "\n  La cedula no se puede cambiar (es la clave del arbol de busqueda).\n";
+   const std::string nombres = leerTextoLetras("  Nuevos nombres: ", "Nombres", MAX_NOMBRE, "Carlos");
+   const std::string apellidos = leerTextoLetras("  Nuevos apellidos: ", "Apellidos", MAX_NOMBRE, "Mendoza");
+   mostrarResultado(sistema.modificarDocente(cedula, nombres, apellidos));
    pausar();
 }
 
@@ -727,13 +814,20 @@ void Menu::contarResultado(bool exito, int& correctos, int& omitidos) {
 // Purpose:    Implementation of Menu::cargarDatosEjemplo()
 // Return:     void
 ////////////////////////////////////////////////////////////////////////
-// Carga 2 docentes, 3 cursos y sus horarios para poder probar el sistema.
+// Carga 8 docentes, 3 cursos y sus horarios para poder probar el sistema.
 // Si algo ya existia o falla, se informa en lugar de decir que todo salio bien.
 void Menu::cargarDatosEjemplo() {
    encabezado("DATOS DE EJEMPLO");
    int correctos = 0, omitidos = 0;
    contarResultado(sistema.registrarDocente("1710034065", "Carlos", "Mendoza"), correctos, omitidos);
    contarResultado(sistema.registrarDocente("0912345675", "Ana", "Paredes"), correctos, omitidos);
+   // Mas docentes para que el arbol de busqueda tenga varios niveles.
+   contarResultado(sistema.registrarDocente("0503124786", "Luis", "Andrade"), correctos, omitidos);
+   contarResultado(sistema.registrarDocente("1804563219", "Sofia", "Benitez"), correctos, omitidos);
+   contarResultado(sistema.registrarDocente("0109234567", "Jorge", "Cevallos"), correctos, omitidos);
+   contarResultado(sistema.registrarDocente("1305678904", "Maria", "Duarte"), correctos, omitidos);
+   contarResultado(sistema.registrarDocente("1708899123", "Pedro", "Espinoza"), correctos, omitidos);
+   contarResultado(sistema.registrarDocente("2301456782", "Lucia", "Fierro"), correctos, omitidos);
    contarResultado(sistema.crearCurso("14872", "Estructura de Datos"), correctos, omitidos);
    contarResultado(sistema.crearCurso("16210", "Redes de Datos"), correctos, omitidos);
    contarResultado(sistema.crearCurso("15033", "Programacion Avanzada"), correctos, omitidos);
@@ -749,7 +843,9 @@ void Menu::cargarDatosEjemplo() {
    cout << "  Datos de ejemplo:\n"
         << "    Carlos Mendoza (cedula 1710034065): NRC 14872 Lunes 07:00-09:00 y NRC 16210 Lunes 09:00-11:00\n"
         << "    Ana Paredes    (cedula 0912345675): NRC 15033 Lunes 07:00-09:00\n"
-        << "  Tip: use la opcion 4 del menu principal para simular un Lunes a las 07:05.\n";
+        << "    Y 6 docentes mas sin NRC (para ver el arbol de busqueda con varios niveles).\n"
+        << "  Tip: use la opcion 5 del menu principal para simular un lunes laborable a las 07:05\n"
+        << "       (por ejemplo 09/11/2026; el 02/11 es feriado).\n";
    if (correctos > 0) guardarCambios();
    pausar();
 }

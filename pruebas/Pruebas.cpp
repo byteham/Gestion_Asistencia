@@ -133,6 +133,38 @@ std::string recorridoAtras(const ListaDoble<Dato>& lista) {
    return texto;
 }
 
+// Arma una cedula valida "17" + n con 7 digitos + digito verificador.
+// Como todas empiezan igual, el orden de las cedulas es el mismo que el de n.
+std::string cedulaNumero(int n) {
+   std::string base = "17" + std::to_string(n);
+   while (base.size() < 9) base.insert(2, "0");
+   int suma = 0;
+   for (int i = 0; i < 9; ++i) {
+      int d = base[i] - '0';
+      if (i % 2 == 0) {
+         d *= 2;
+         if (d > 9) d -= 9;
+      }
+      suma += d;
+   }
+   return base + std::to_string((10 - suma % 10) % 10);
+}
+
+// Recorrido inorden del arbol: "c1 c2 c3 " (debe salir ordenado por cedula).
+std::string inorden(const NodoArbol* nodo) {
+   if (nodo == nullptr) return "";
+   return inorden(nodo->getIzquierdo()) + nodo->getDocente()->getCedula() + " " + inorden(nodo->getDerecho());
+}
+
+// true si en todo el arbol la diferencia de alturas de los hijos es -1, 0 o 1 (AVL)
+// y la altura guardada en cada nodo es la real.
+bool esAvl(const Sistema& s, const NodoArbol* nodo) {
+   if (nodo == nullptr) return true;
+   const int diferencia = s.alturaArbol(nodo->getIzquierdo()) - s.alturaArbol(nodo->getDerecho());
+   return diferencia >= -1 && diferencia <= 1 && nodo->getAltura() == s.alturaArbol(nodo) &&
+          esAvl(s, nodo->getIzquierdo()) && esAvl(s, nodo->getDerecho());
+}
+
 }  // namespace
 
 // =====================================================================
@@ -672,6 +704,108 @@ void pruebasControlesFecha() {
 }
 
 // =====================================================================
+// 8c. Arbol binario de busqueda (AVL) de docentes
+// =====================================================================
+void pruebasArbol() {
+   seccion("Arbol binario de busqueda (AVL) de docentes por cedula");
+
+   for (int i = 1; i <= 3; ++i)
+      verificar(motivoCedulaInvalida(cedulaNumero(i)).empty(), "la cedula de prueba " + cedulaNumero(i) + " es valida");
+
+   Sistema s(ARCHIVO);
+   verificar(s.getRaizArbol() == nullptr, "arbol vacio al iniciar");
+   int comparaciones = -1;
+   verificar(s.buscarEnArbol(CARLOS, comparaciones) == nullptr, "buscar en arbol vacio da nullptr");
+   verificarIgual(0, comparaciones, "arbol vacio: 0 comparaciones");
+
+   // --- Insertar 1..7 en orden: sin balancear seria una lista; con AVL queda perfecto ---
+   for (int i = 1; i <= 7; ++i) s.registrarDocente(cedulaNumero(i), "Docente", "Prueba");
+   std::string esperado;
+   for (int i = 1; i <= 7; ++i) esperado += cedulaNumero(i) + " ";
+   verificarIgual(esperado, inorden(s.getRaizArbol()), "inorden sale ordenado por cedula");
+   verificarIgual(7, s.contarNodosArbol(s.getRaizArbol()), "7 nodos en el arbol");
+   verificarIgual(3, s.alturaArbol(s.getRaizArbol()), "altura 3 (balanceado, no 7)");
+   verificarIgual(cedulaNumero(4), s.getRaizArbol()->getDocente()->getCedula(), "la raiz es la cedula del medio");
+   verificar(esAvl(s, s.getRaizArbol()), "cumple la propiedad AVL");
+
+   // --- Buscar existente e inexistente ---
+   const Docente* d = s.buscarEnArbol(cedulaNumero(4), comparaciones);
+   verificar(d != nullptr && d->getCedula() == cedulaNumero(4), "buscar la raiz");
+   verificarIgual(1, comparaciones, "la raiz se encuentra con 1 comparacion");
+   d = s.buscarEnArbol(cedulaNumero(5), comparaciones);
+   verificar(d != nullptr && d->getCedula() == cedulaNumero(5), "buscar una hoja");
+   verificarIgual(3, comparaciones, "una hoja se encuentra con 3 comparaciones");
+   verificarIgual(cedulaNumero(4) + " -> " + cedulaNumero(6) + " -> " + cedulaNumero(5),
+                  s.caminoEnArbol(cedulaNumero(5)), "camino recorrido hasta la hoja");
+   verificar(s.buscarEnArbol(cedulaNumero(9), comparaciones) == nullptr, "cedula inexistente da nullptr");
+   verificarIgual(3, comparaciones, "la busqueda fallida baja hasta una hoja");
+   verificar(s.obtenerDocente(cedulaNumero(2)) != nullptr, "obtenerDocente usa el arbol");
+   verificar(!s.registrarDocente(cedulaNumero(2), "Otro", "Docente"), "no se repite una cedula");
+   verificarIgual(7, s.contarNodosArbol(s.getRaizArbol()), "el repetido no entra al arbol");
+
+   // Arbol: 4(2(1,3), 6(5,7))
+   // --- Eliminar una hoja ---
+   verificar(s.eliminarDocente(cedulaNumero(1)), "eliminar hoja (1)");
+   verificar(s.obtenerDocente(cedulaNumero(1)) == nullptr, "la hoja ya no esta");
+   verificarIgual(6, s.contarNodosArbol(s.getRaizArbol()), "quedan 6 nodos");
+   verificar(esAvl(s, s.getRaizArbol()), "sigue siendo AVL tras eliminar la hoja");
+   // Arbol: 4(2(-,3), 6(5,7))
+   // --- Eliminar un nodo con un hijo ---
+   verificar(s.eliminarDocente(cedulaNumero(2)), "eliminar nodo con un hijo (2)");
+   verificar(s.obtenerDocente(cedulaNumero(2)) == nullptr, "el nodo con un hijo ya no esta");
+   verificar(s.obtenerDocente(cedulaNumero(3)) != nullptr, "su hijo (3) sigue en el arbol");
+   verificarIgual(cedulaNumero(3), s.getRaizArbol()->getIzquierdo()->getDocente()->getCedula(), "el hijo subio a su lugar");
+   verificar(esAvl(s, s.getRaizArbol()), "sigue siendo AVL tras eliminar con un hijo");
+   // Arbol: 4(3, 6(5,7))
+   // --- Eliminar un nodo con dos hijos (la raiz): la reemplaza su sucesor (5) ---
+   verificar(s.eliminarDocente(cedulaNumero(4)), "eliminar nodo con dos hijos (4)");
+   verificar(s.obtenerDocente(cedulaNumero(4)) == nullptr, "el nodo con dos hijos ya no esta");
+   verificarIgual(cedulaNumero(5), s.getRaizArbol()->getDocente()->getCedula(), "el sucesor inorden (5) es la nueva raiz");
+   esperado = cedulaNumero(3) + " " + cedulaNumero(5) + " " + cedulaNumero(6) + " " + cedulaNumero(7) + " ";
+   verificarIgual(esperado, inorden(s.getRaizArbol()), "inorden correcto tras eliminar");
+   verificar(esAvl(s, s.getRaizArbol()), "sigue siendo AVL tras eliminar con dos hijos");
+   verificarIgual(static_cast<int>(s.getDocentes().obtenerTamanio()), s.contarNodosArbol(s.getRaizArbol()),
+                  "arbol y lista tienen la misma cantidad de docentes");
+   for (int i = 3; i <= 7; ++i)
+      if (i != 4) verificar(s.obtenerDocente(cedulaNumero(i)) != nullptr, "sigue encontrandose " + cedulaNumero(i));
+
+   // --- Modificar: el docente cambia, el arbol sigue encontrandolo ---
+   verificar(s.modificarDocente(cedulaNumero(5), "Maria", "Lopez"), "modificar docente");
+   verificarIgual("Maria Lopez", s.obtenerDocente(cedulaNumero(5))->nombreCompleto(), "el arbol ve el nombre nuevo");
+   verificar(!s.modificarDocente(cedulaNumero(4), "Maria", "Lopez"), "modificar docente inexistente falla");
+   verificar(!s.modificarDocente(cedulaNumero(5), "Mar1a", "Lopez"), "modificar con nombre invalido falla");
+
+   // --- Muchos docentes: la altura se mantiene pequenia ---
+   Sistema grande(ARCHIVO);
+   for (int i = 1; i <= 100; ++i) grande.registrarDocente(cedulaNumero(i * 37 % 101), "Docente", "Prueba");
+   verificarIgual(100, grande.contarNodosArbol(grande.getRaizArbol()), "100 docentes en el arbol");
+   verificar(grande.alturaArbol(grande.getRaizArbol()) <= 9, "altura <= 9 con 100 docentes (AVL)");
+   verificar(esAvl(grande, grande.getRaizArbol()), "el arbol grande es AVL");
+   for (int i = 2; i <= 100; i += 2) grande.eliminarDocente(cedulaNumero(i * 37 % 101));
+   verificarIgual(50, grande.contarNodosArbol(grande.getRaizArbol()), "50 docentes tras eliminar la mitad");
+   verificar(esAvl(grande, grande.getRaizArbol()), "sigue siendo AVL tras eliminar la mitad");
+
+   // --- Cargar el archivo arma el arbol; formatear lo vacia ---
+   {
+      Sistema a(ARCHIVO);
+      cargarBase(a);
+      a.guardar();
+   }
+   {
+      Sistema b(ARCHIVO);
+      b.cargar();
+      verificarIgual(2, b.contarNodosArbol(b.getRaizArbol()), "al cargar el archivo se arma el arbol");
+      verificar(b.obtenerDocente(ANA) != nullptr, "el arbol cargado encuentra a Ana");
+      b.formatear();
+      verificar(b.getRaizArbol() == nullptr, "formatear vacia el arbol");
+      verificar(b.obtenerDocente(ANA) == nullptr, "despues de formatear no se encuentra nada");
+   }
+   std::remove(ARCHIVO.c_str());
+
+   cerrarSeccion();
+}
+
+// =====================================================================
 // 9. Sistema: eliminar docentes y cursos
 // =====================================================================
 void pruebasSistemaEliminar() {
@@ -835,6 +969,7 @@ int main() {
    pruebasSistemaHorarios();
    pruebasSistemaAsistencia();
    pruebasControlesFecha();
+   pruebasArbol();
    pruebasSistemaEliminar();
    pruebasSistemaArchivo();
 

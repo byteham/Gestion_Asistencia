@@ -23,6 +23,7 @@ private:
    std::string fecha;       // fecha "dd/mm/aaaa" vigente (real o simulada)
    int minutos;             // hora vigente en minutos desde la medianoche
    int dia;                 // 0 = domingo ... 6 = sabado
+   std::string ultimaCedulaBuscada;   // ultima cedula buscada en el arbol (para resaltar su camino)
 
    void actualizarReloj();                 // si no hay simulacion, lee la hora real
    void mostrarResultado(bool exito);      // muestra el mensaje y, si salio bien, guarda en el archivo
@@ -39,6 +40,8 @@ private:
    // Menu principal
    void registrarMarca(bool esIngreso);
    void simularFechaHora();
+   void buscarDocenteArbol();                                        // BUSCAR en el arbol AVL
+   void imprimirArbol(const NodoArbol* nodo, int nivel, const std::string& camino) const;
 
    // Menu de administrador
    void menuAdministrador();
@@ -53,6 +56,7 @@ private:
    void buscarDocente();
    void registrarDocente();          // insertar
    void eliminarDocente();
+   void modificarDocente();
    void listarDocentes() const;      // imprimir
 
    // Gestion de NRC: buscar, insertar, eliminar, imprimir
