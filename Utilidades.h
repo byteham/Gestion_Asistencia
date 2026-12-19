@@ -19,7 +19,8 @@ const int FRANJAS = 7;                 // cantidad de franjas por dia
 const int HORA_INICIO = 7 * 60;        // las clases empiezan a las 07:00 (420 minutos)
 const int DURACION_FRANJA = 120;       // cada franja dura 2 horas (120 minutos)
 const int MINUTOS_PUNTUAL = 10;        // ingreso puntual hasta inicio + 10 min
-const int MINUTOS_SALIDA = 10;         // la salida se registra en los ultimos 10 min
+const int MINUTOS_TOLERANCIA = 10;     // la salida se acepta entre fin - 10 y fin + 10 min
+const int MINUTOS_SALIDA = MINUTOS_TOLERANCIA;   // la salida empieza 10 min antes del fin
 const int ANIO_MINIMO = 2000;          // menor anio aceptado en una fecha
 const int ANIO_MAXIMO = 2100;          // mayor anio aceptado en una fecha
 const int MAX_NOMBRE = 40;             // largo maximo de nombres y apellidos
@@ -35,6 +36,12 @@ inline int finFranja(int n) { return inicioFranja(n) + DURACION_FRANJA; }
 inline int limitePuntual(int n) { return inicioFranja(n) + MINUTOS_PUNTUAL; }
 // Minuto desde el cual se puede registrar la salida.
 inline int inicioSalida(int n) { return finFranja(n) - MINUTOS_SALIDA; }
+// Ultimo minuto en que todavia se acepta la salida (fin + tolerancia).
+inline int finSalida(int n) { return finFranja(n) + MINUTOS_TOLERANCIA; }
+// true si el minuto esta dentro de la ventana de salida de la franja n (fin - 10 a fin + 10).
+inline bool enVentanaSalida(int n, int minutos) {
+   return minutos >= inicioSalida(n) && minutos <= finSalida(n);
+}
 // true si el minuto cae dentro de la franja n.
 inline bool franjaContiene(int n, int minutos) {
    return minutos >= inicioFranja(n) && minutos < finFranja(n);
@@ -62,6 +69,7 @@ std::string motivoFechaInvalida(const std::string& fecha);    // formato dd/mm/a
 bool validarFecha(const std::string& fecha);
 int horaAMinutos(const std::string& hora);           // "07:10" -> 430 (la hora ya debe ser valida)
 int diaDeLaSemana(const std::string& fecha);         // 0 = domingo ... 6 = sabado (fecha ya valida)
+int fechaAEntero(const std::string& fecha);          // "05/11/2026" -> 20261105 (para comparar fechas)
 
 // --- Reloj ---
 void ahora(std::string& fecha, int& minutos, int& diaSemana);

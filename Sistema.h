@@ -15,20 +15,28 @@
 // teclado: eso lo hace Menu.
 // Cada operacion devuelve true/false y deja en getMensaje() el texto para
 // mostrar al usuario.
-// El dia es un entero (1 = lunes ... 6 = sabado) y la hora se recibe en
-// minutos, para poder probarlo en cualquier momento.
+// El dia es un entero (0 = domingo, 1 = lunes ... 6 = sabado) y la hora se
+// recibe en minutos, para poder probarlo en cualquier momento. Las clases son
+// de lunes a viernes (los horarios usan los dias 1 a 5).
+// Todas las validaciones de fecha y hora (fin de semana, feriados, tolerancia
+// de salida) estan aqui, asi valen igual con la hora real y con la simulada.
 //
 // Formato del archivo (una linea por dato, campos separados por '|'):
 //   D|cedula|nombres|apellidos                                  docente
 //   C|nrc|materia|cedulaDocente  (o '-' si no tiene)            curso
-//   H|nrc|dia(1-6)|franja(1-7)                                  horario de un curso
-//   R|fecha|nrc|cedula|franja|ingreso|salida|estado             asistencia (minutos, '-' si no hay)
+//   H|nrc|dia(1-5)|franja(1-7)                                  horario de un curso
+//   R|fecha|nrc|cedula|franja|ingreso|salida|estado|activo      asistencia (minutos, '-' si no hay;
+//                                                               activo 1/0, opcional en archivos viejos)
+//
+// Archivo de feriados (feriados.txt), una linea por feriado:
+//   dd/mm|Nombre          se repite todos los anios
+//   dd/mm/aaaa|Nombre     solo ese anio
 // Al cargar, cada linea pasa por las mismas validaciones que el menu: una
 // linea invalida se ignora y se avisa, pero el programa nunca se cae.
 class Sistema
 {
 public:
-   explicit Sistema(const std::string& ruta);
+   explicit Sistema(const std::string& ruta, const std::string& rutaFeriados = "feriados.txt");
 
    // --- Administrador ---
    bool registrarDocente(const std::string& cedula, const std::string& nombres, const std::string& apellidos);
@@ -46,6 +54,14 @@ public:
    // --- Docente ---
    bool registrarIngreso(const std::string& cedula, int dia, int minutos, const std::string& fecha);
    bool registrarSalida(const std::string& cedula, int dia, int minutos, const std::string& fecha);
+   // Cierra como SIN SALIDA (activo = false) los registros activos cuya tolerancia de
+   // salida (fin + 10 min) ya paso. Devuelve cuantos cerro.
+   int cerrarRegistrosVencidos(const std::string& fecha, int minutos);
+
+   // --- Fecha: fines de semana y feriados ---
+   int cargarFeriados();     // lee feriados.txt (lo crea con los de Ecuador si no existe); devuelve cuantos cargo
+   bool esFeriado(const std::string& fecha, std::string& nombre) const;
+   bool validarDiaLaborable(const std::string& fecha, int diaSemana);   // false si es sabado, domingo o feriado
 
    // --- Archivo ---
    int cargar();        // -1 si el archivo no existe; si no, cantidad de lineas ignoradas
@@ -55,6 +71,8 @@ public:
    // --- Consultas ---
    const std::string& getMensaje() const { return mensaje; }
    const std::string& getRuta() const { return ruta; }
+   const std::string& getRutaFeriados() const { return rutaFeriados; }
+   const ListaDoble<std::string>& getFeriados() const { return feriados; }   // lineas "dd/mm|Nombre"
    const Docente* obtenerDocente(const std::string& cedula) const;
    const Curso* obtenerCurso(const std::string& nrc) const;
    const ListaDoble<Docente>& getDocentes() const { return docentes; }
@@ -64,11 +82,13 @@ public:
 
 private:
    std::string ruta;                            // nombre del archivo de datos
+   std::string rutaFeriados;                    // nombre del archivo de feriados
    std::string mensaje;                         // ultimo mensaje (exito o error)
    ListaDoble<Docente> docentes;
    ListaDoble<Curso> cursos;
    ListaDoble<RegistroAsistencia> registros;
    ListaDoble<std::string> avisos;
+   ListaDoble<std::string> feriados;            // cada linea valida de feriados.txt: "25/12|Navidad"
 
    // Guardan el mensaje y devuelven false / true, para escribir "return fallo(...)" en una linea.
    bool fallo(const std::string& texto) { mensaje = texto; return false; }
@@ -83,9 +103,13 @@ private:
    const Curso* cursoEnConflicto(const std::string& cedula, int dia, int franja,
                                  const std::string& nrcExcluido) const;
    std::string mensajeCruce(const std::string& cedula, const Curso& otro, int dia, int franja) const;
+   bool validarDocente(const std::string& cedula);
    Curso* ubicarClase(const std::string& cedula, int dia, int minutos, int& franja);
+   RegistroAsistencia* buscarRegistroActivo(const std::string& cedula, const std::string& fecha) const;
+   RegistroAsistencia* buscarUltimoDelDia(const std::string& cedula, const std::string& fecha) const;
+   bool crearFeriadosPorDefecto();
    bool cargarRegistro(const std::string& fecha, const std::string& nrc, const std::string& cedula,
-                       int franja, int ingreso, int salida);
+                       int franja, int ingreso, int salida, bool activo);
    bool procesarLinea(const std::string& linea);
 };
 

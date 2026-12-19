@@ -40,13 +40,14 @@ void escribirMinutos(std::ostream& salida, int minutos) {
 }  // namespace
 
 ////////////////////////////////////////////////////////////////////////
-// Name:       Sistema::Sistema(r)
+// Name:       Sistema::Sistema(r, rf)
 // Purpose:    Implementation of Sistema::Sistema()
 // Parameters:
 // - r
+// - rf
 // Return:     
 ////////////////////////////////////////////////////////////////////////
-Sistema::Sistema(const std::string& r) : ruta(r) {}
+Sistema::Sistema(const std::string& r, const std::string& rf) : ruta(r), rutaFeriados(rf) {}
 
 // ---------------------------------------------------------------- consultas
 
@@ -262,7 +263,9 @@ bool Sistema::asignarDocente(const std::string& nrc, const std::string& cedula) 
 bool Sistema::agregarHorario(const std::string& nrc, int dia, int franja) {
    Curso* curso = buscarCurso(nrc);
    if (curso == nullptr) return fallo("No existe un curso con el NRC " + nrc + ". Ingrese un NRC registrado o creelo primero en Gestion de NRC.");
-   if (dia < 1 || dia > 6) return fallo("El dia debe estar entre 1 (Lunes) y 6 (Sabado) y se recibio " + std::to_string(dia) + ".");
+   if (dia < 1 || dia > 5)
+      return fallo("El dia debe estar entre 1 (Lunes) y 5 (Viernes): no hay clases los fines de semana. Se recibio " +
+                   std::to_string(dia) + ".");
    if (!franjaValida(franja)) return fallo("La franja debe estar entre 1 y 7 y se recibio " + std::to_string(franja) + ".");
    if (curso->tieneHorario(dia, franja)) return fallo("Ese curso ya tiene asignado ese dia y esa franja.");
 
@@ -425,6 +428,22 @@ bool Sistema::eliminarCurso(const std::string& nrc) {
 // ---------------------------------------------------------------- docente
 
 ////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::validarDocente(cedula)
+// Purpose:    Implementation of Sistema::validarDocente()
+// Parameters:
+// - cedula
+// Return:     bool
+////////////////////////////////////////////////////////////////////////
+// Comprueba que la cedula sea valida y que el docente exista. Si no, deja el motivo en mensaje.
+bool Sistema::validarDocente(const std::string& cedula) {
+   std::string motivo = motivoCedulaInvalida(cedula);
+   if (!motivo.empty()) return fallo(motivo);
+   if (obtenerDocente(cedula) == nullptr)
+      return fallo("No existe un docente registrado con la cedula " + cedula + ". Ingrese la cedula con la que fue registrado o pida al administrador que lo registre.");
+   return true;
+}
+
+////////////////////////////////////////////////////////////////////////
 // Name:       Sistema::ubicarClase(cedula, dia, minutos, franja)
 // Purpose:    Implementation of Sistema::ubicarClase()
 // Parameters:
@@ -438,15 +457,7 @@ bool Sistema::eliminarCurso(const std::string& nrc) {
 // en este dia y hora. Devuelve nullptr (con el motivo en mensaje) si no es posible.
 // La franja encontrada se devuelve por referencia.
 Curso* Sistema::ubicarClase(const std::string& cedula, int dia, int minutos, int& franja) {
-   std::string motivo = motivoCedulaInvalida(cedula);
-   if (!motivo.empty()) {
-      fallo(motivo);
-      return nullptr;
-   }
-   if (obtenerDocente(cedula) == nullptr) {
-      fallo("No existe un docente registrado con la cedula " + cedula + ". Ingrese la cedula con la que fue registrado o pida al administrador que lo registre.");
-      return nullptr;
-   }
+   if (!validarDocente(cedula)) return nullptr;
    franja = franjaDeMinuto(minutos);       // 0 si la hora esta fuera de las clases
    if (franja == 0) {
       fallo("Fuera del horario de clases (07:00 a 21:00).");
@@ -470,8 +481,12 @@ Curso* Sistema::ubicarClase(const std::string& cedula, int dia, int minutos, int
 // Return:     bool
 ////////////////////////////////////////////////////////////////////////
 // Registra la hora de ingreso del docente a su clase. El estado (PUNTUAL o ATRASO)
-// se deduce de la hora. No permite registrar dos veces ni en horario de salida.
+// se deduce de la hora. Rechaza sabados, domingos y feriados, no permite registrar
+// dos veces, ni con otra clase todavia activa, ni en horario de salida.
+// El registro nuevo queda activo (activo = true) hasta que se registre la salida.
 bool Sistema::registrarIngreso(const std::string& cedula, int dia, int minutos, const std::string& fecha) {
+   cerrarRegistrosVencidos(fecha, minutos);
+   if (!validarDiaLaborable(fecha, dia)) return false;
    int franja = 0;
    Curso* curso = ubicarClase(cedula, dia, minutos, franja);
    if (curso == nullptr) return false;
@@ -483,12 +498,18 @@ bool Sistema::registrarIngreso(const std::string& cedula, int dia, int minutos, 
       return fallo("Ya registro su ingreso en esta franja a las " + formatoHora(existente->getHoraIngreso()) +
                    ". No es posible registrarse dos veces.");
    }
+   // Clase anterior sin salida que todavia esta dentro de su tolerancia (por ejemplo a las 09:05).
+   const RegistroAsistencia* activo = buscarRegistroActivo(cedula, fecha);
+   if (activo != nullptr)
+      return fallo("Todavia tiene activa la clase del NRC " + activo->getNrc() + " (" + textoFranja(activo->getFranja()) +
+                   "). Registre primero su salida, entre las " + formatoHora(inicioSalida(activo->getFranja())) +
+                   " y las " + formatoHora(finSalida(activo->getFranja())) + ".");
    if (minutos >= inicioSalida(franja))
       return fallo("Ya es horario de salida; el ingreso ya no se puede registrar.");
 
-   // Se crea el registro con new; la salida queda en -1 (sin registrar).
+   // Se crea el registro con new; la salida queda en -1 (sin registrar) y el registro activo.
    const RegistroAsistencia* registro =
-      registros.insertarFinal(new RegistroAsistencia(fecha, curso->getNrc(), cedula, franja, minutos, -1));
+      registros.insertarFinal(new RegistroAsistencia(fecha, curso->getNrc(), cedula, franja, minutos, -1, true));
    std::string texto = "Ingreso registrado a las " + formatoHora(minutos) + " - NRC " + curso->getNrc() + " (" +
                        curso->getMateria() + "), franja " + textoFranja(franja) + ". Estado: " + registro->getEstado();
    if (minutos > limitePuntual(franja))
@@ -506,31 +527,216 @@ bool Sistema::registrarIngreso(const std::string& cedula, int dia, int minutos, 
 // - fecha
 // Return:     bool
 ////////////////////////////////////////////////////////////////////////
-// Registra la hora de salida. Requiere un ingreso previo y solo se permite en los
-// ultimos minutos de la franja.
+// Registra la hora de salida. No usa la franja de la hora actual (fin + 10 ya cae en
+// la franja siguiente): busca el registro ACTIVO del docente en esa fecha. La salida
+// solo se acepta entre fin - 10 y fin + 10 (MINUTOS_TOLERANCIA).
 bool Sistema::registrarSalida(const std::string& cedula, int dia, int minutos, const std::string& fecha) {
-   int franja = 0;
-   Curso* curso = ubicarClase(cedula, dia, minutos, franja);
-   if (curso == nullptr) return false;
+   cerrarRegistrosVencidos(fecha, minutos);
+   if (!validarDiaLaborable(fecha, dia)) return false;
+   if (!validarDocente(cedula)) return false;
 
-   RegistroAsistencia* registro = buscarRegistro(fecha, curso->getNrc(), franja);
-   if (registro == nullptr || !registro->tieneIngreso())
-      return fallo("No tiene un ingreso registrado en esta franja; no puede registrar salida.");
-   if (registro->tieneSalida())
-      return fallo("Ya registro su salida en esta franja a las " + formatoHora(registro->getHoraSalida()) + ".");
+   RegistroAsistencia* registro = buscarRegistroActivo(cedula, fecha);
+   if (registro == nullptr) {
+      // No hay clase activa: se explica por que, segun el ultimo registro del dia.
+      const RegistroAsistencia* ultimo = buscarUltimoDelDia(cedula, fecha);
+      if (ultimo != nullptr && ultimo->esSinSalida())
+         return fallo("La salida del NRC " + ultimo->getNrc() + " solo se podia registrar entre las " +
+                      formatoHora(inicioSalida(ultimo->getFranja())) + " y las " +
+                      formatoHora(finSalida(ultimo->getFranja())) + ". El registro quedo SIN SALIDA.");
+      if (ultimo != nullptr && ultimo->tieneSalida())
+         return fallo("Ya registro su salida del NRC " + ultimo->getNrc() + " a las " +
+                      formatoHora(ultimo->getHoraSalida()) + ".");
+      return fallo("No tiene un ingreso registrado (clase activa) hoy; no puede registrar salida.");
+   }
+
+   const int franja = registro->getFranja();
    if (minutos < inicioSalida(franja))
       return fallo("La salida solo se puede registrar entre las " + formatoHora(inicioSalida(franja)) +
-                   " y las " + formatoHora(finFranja(franja) - 1) + ".");
+                   " y las " + formatoHora(finSalida(franja)) + ".");
+   if (minutos > finSalida(franja)) {          // no deberia pasar: cerrarRegistrosVencidos ya lo cerro
+      registro->setActivo(false);
+      return fallo("La salida solo se podia registrar entre las " + formatoHora(inicioSalida(franja)) +
+                   " y las " + formatoHora(finSalida(franja)) + ". El registro quedo SIN SALIDA.");
+   }
 
-   registro->registrarSalida(minutos);
-   return exito("Salida registrada a las " + formatoHora(minutos) + " - NRC " + curso->getNrc() + ", franja " +
+   registro->registrarSalida(minutos);          // tambien pone activo = false
+   return exito("Salida registrada a las " + formatoHora(minutos) + " - NRC " + registro->getNrc() + ", franja " +
                 textoFranja(franja) + ".");
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::buscarRegistroActivo(cedula, fecha)
+// Purpose:    Implementation of Sistema::buscarRegistroActivo()
+// Parameters:
+// - cedula
+// - fecha
+// Return:     RegistroAsistencia*
+////////////////////////////////////////////////////////////////////////
+// Registro activo (ingreso sin salida, dentro de la tolerancia) del docente en esa fecha.
+RegistroAsistencia* Sistema::buscarRegistroActivo(const std::string& cedula, const std::string& fecha) const {
+   for (Nodo<RegistroAsistencia>* n = registros.getCabeza(); n != nullptr; n = n->siguiente) {
+      RegistroAsistencia* r = n->dato;
+      if (r->isActivo() && r->getCedulaDocente() == cedula && r->getFecha() == fecha) return r;
+   }
+   return nullptr;
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::buscarUltimoDelDia(cedula, fecha)
+// Purpose:    Implementation of Sistema::buscarUltimoDelDia()
+// Parameters:
+// - cedula
+// - fecha
+// Return:     RegistroAsistencia*
+////////////////////////////////////////////////////////////////////////
+// Ultimo registro del docente en esa fecha (recorre la lista hacia atras). nullptr si no hay.
+RegistroAsistencia* Sistema::buscarUltimoDelDia(const std::string& cedula, const std::string& fecha) const {
+   for (Nodo<RegistroAsistencia>* n = registros.getCola(); n != nullptr; n = n->anterior) {
+      RegistroAsistencia* r = n->dato;
+      if (r->getCedulaDocente() == cedula && r->getFecha() == fecha) return r;
+   }
+   return nullptr;
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::cerrarRegistrosVencidos(fecha, minutos)
+// Purpose:    Implementation of Sistema::cerrarRegistrosVencidos()
+// Parameters:
+// - fecha
+// - minutos
+// Return:     int
+////////////////////////////////////////////////////////////////////////
+// Recorre los registros activos: si la fecha ya paso, o es hoy y ya paso fin + 10 min,
+// el registro se cierra como SIN SALIDA (activo = false). Devuelve cuantos cerro.
+int Sistema::cerrarRegistrosVencidos(const std::string& fecha, int minutos) {
+   const int hoy = fechaAEntero(fecha);
+   int cerrados = 0;
+   for (Nodo<RegistroAsistencia>* n = registros.getCabeza(); n != nullptr; n = n->siguiente) {
+      RegistroAsistencia* r = n->dato;
+      if (!r->isActivo()) continue;
+      const int diaRegistro = fechaAEntero(r->getFecha());
+      if (diaRegistro < hoy || (diaRegistro == hoy && minutos > finSalida(r->getFranja()))) {
+         r->setActivo(false);
+         ++cerrados;
+      }
+   }
+   return cerrados;
+}
+
+// ---------------------------------------------------------------- feriados
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::esFeriado(fecha, nombre)
+// Purpose:    Implementation of Sistema::esFeriado()
+// Parameters:
+// - fecha
+// - nombre
+// Return:     bool
+////////////////////////////////////////////////////////////////////////
+// Recorre la lista de feriados. Una linea "dd/mm|Nombre" vale para todos los anios y
+// "dd/mm/aaaa|Nombre" solo para ese anio. Si es feriado devuelve su nombre por referencia.
+bool Sistema::esFeriado(const std::string& fecha, std::string& nombre) const {
+   if (fecha.size() != 10) return false;
+   for (Nodo<std::string>* n = feriados.getCabeza(); n != nullptr; n = n->siguiente) {
+      const std::string& linea = *(n->dato);
+      const std::size_t separador = linea.find('|');
+      const std::string clave = linea.substr(0, separador);
+      if (clave == fecha || (clave.size() == 5 && clave == fecha.substr(0, 5))) {
+         nombre = linea.substr(separador + 1);
+         return true;
+      }
+   }
+   return false;
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::validarDiaLaborable(fecha, diaSemana)
+// Purpose:    Implementation of Sistema::validarDiaLaborable()
+// Parameters:
+// - fecha
+// - diaSemana
+// Return:     bool
+////////////////////////////////////////////////////////////////////////
+// true si ese dia hay clases. Rechaza sabados, domingos y feriados con un mensaje claro.
+bool Sistema::validarDiaLaborable(const std::string& fecha, int diaSemana) {
+   if (diaSemana == 6) return fallo("Error: es sabado, no hay clases");
+   if (diaSemana == 0) return fallo("Error: es domingo, no hay clases");
+   std::string nombre;
+   if (esFeriado(fecha, nombre)) return fallo("Error: es feriado (" + fecha.substr(0, 5) + " " + nombre + ")");
+   return true;
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::crearFeriadosPorDefecto()
+// Purpose:    Implementation of Sistema::crearFeriadosPorDefecto()
+// Return:     bool
+////////////////////////////////////////////////////////////////////////
+// Crea feriados.txt con los feriados de Ecuador. Los fijos se repiten cada anio (dd/mm);
+// Carnaval y Viernes Santo cambian, por eso llevan el anio (dd/mm/aaaa).
+bool Sistema::crearFeriadosPorDefecto() {
+   std::ofstream salida(rutaFeriados.c_str());
+   if (!salida.is_open()) return fallo("No se pudo crear el archivo " + rutaFeriados);
+   salida << "# Feriados de Ecuador. Formato: dd/mm|Nombre (todos los anios) o dd/mm/aaaa|Nombre (solo ese anio)\n"
+             "01/01|Anio Nuevo\n"
+             "01/05|Dia del Trabajo\n"
+             "24/05|Batalla de Pichincha\n"
+             "10/08|Primer Grito de Independencia\n"
+             "09/10|Independencia de Guayaquil\n"
+             "02/11|Dia de Difuntos\n"
+             "03/11|Independencia de Cuenca\n"
+             "25/12|Navidad\n"
+             "16/02/2026|Carnaval\n"
+             "17/02/2026|Carnaval\n"
+             "03/04/2026|Viernes Santo\n"
+             "08/02/2027|Carnaval\n"
+             "09/02/2027|Carnaval\n"
+             "26/03/2027|Viernes Santo\n";
+   return salida.good();
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::cargarFeriados()
+// Purpose:    Implementation of Sistema::cargarFeriados()
+// Return:     int
+////////////////////////////////////////////////////////////////////////
+// Lee feriados.txt en la lista "feriados" (si no existe lo crea con los de Ecuador).
+// Las lineas con formato incorrecto se ignoran y se agregan a los avisos.
+// Devuelve cuantos feriados cargo, o -1 si no se pudo abrir ni crear el archivo.
+int Sistema::cargarFeriados() {
+   feriados.vaciar();
+   std::ifstream entrada(rutaFeriados.c_str());
+   if (!entrada.is_open()) {
+      if (!crearFeriadosPorDefecto()) return -1;
+      entrada.open(rutaFeriados.c_str());
+      if (!entrada.is_open()) return -1;
+   }
+
+   int numero = 0;
+   std::string linea;
+   while (std::getline(entrada, linea)) {
+      ++numero;
+      linea = limpiar(linea);
+      if (linea.empty() || linea.front() == '#') continue;
+      const std::size_t separador = linea.find('|');
+      std::string clave = (separador == std::string::npos) ? linea : limpiar(linea.substr(0, separador));
+      std::string nombre = (separador == std::string::npos) ? "" : limpiar(linea.substr(separador + 1));
+      // dd/mm se valida con un anio bisiesto (2024) para aceptar tambien el 29/02.
+      bool valida = (clave.size() == 5 && validarFecha(clave + "/2024")) || (clave.size() == 10 && validarFecha(clave));
+      if (!valida || nombre.empty() || nombre.find('|') != std::string::npos) {
+         if (avisos.obtenerTamanio() < 5)
+            avisos.insertarFinal(new std::string(rutaFeriados + " linea " + std::to_string(numero) +
+                                                 " ignorada: use dd/mm|Nombre o dd/mm/aaaa|Nombre"));
+         continue;
+      }
+      feriados.insertarFinal(new std::string(clave + "|" + nombre));
+   }
+   return static_cast<int>(feriados.obtenerTamanio());
 }
 
 // ---------------------------------------------------------------- archivo
 
 ////////////////////////////////////////////////////////////////////////
-// Name:       Sistema::cargarRegistro(fecha, nrc, cedula, franja, ingreso, salida)
+// Name:       Sistema::cargarRegistro(fecha, nrc, cedula, franja, ingreso, salida, activo)
 // Purpose:    Implementation of Sistema::cargarRegistro()
 // Parameters:
 // - fecha
@@ -539,22 +745,25 @@ bool Sistema::registrarSalida(const std::string& cedula, int dia, int minutos, c
 // - franja
 // - ingreso
 // - salida
+// - activo
 // Return:     bool
 ////////////////////////////////////////////////////////////////////////
 // Agrega un registro ya armado (al cargar el archivo) comprobando que sea coherente.
 bool Sistema::cargarRegistro(const std::string& fecha, const std::string& nrc, const std::string& cedula,
-                             int franja, int ingreso, int salida) {
+                             int franja, int ingreso, int salida, bool activo) {
    if (obtenerDocente(cedula) == nullptr) return fallo("el registro es de un docente que no existe");
    if (obtenerCurso(nrc) == nullptr) return fallo("el registro es de un curso que no existe");
    if (ingreso >= 0 && (!franjaContiene(franja, ingreso) || ingreso >= inicioSalida(franja)))
       return fallo("la hora de ingreso no corresponde a la franja");
-   if (salida >= 0 && (ingreso < 0 || !franjaContiene(franja, salida) ||
-                       salida < inicioSalida(franja) || salida < ingreso))
+   // La salida debe estar en la ventana de tolerancia: fin - 10 a fin + 10.
+   if (salida >= 0 && (ingreso < 0 || !enVentanaSalida(franja, salida) || salida < ingreso))
       return fallo("la hora de salida no es valida");
+   if (activo && (ingreso < 0 || salida >= 0))
+      return fallo("un registro activo debe tener ingreso y no tener salida");
    if (buscarRegistro(fecha, nrc, franja) != nullptr)
       return fallo("ya existe un registro para esa fecha, NRC y franja");
 
-   registros.insertarFinal(new RegistroAsistencia(fecha, nrc, cedula, franja, ingreso, salida));
+   registros.insertarFinal(new RegistroAsistencia(fecha, nrc, cedula, franja, ingreso, salida, activo));
    return exito("Registro cargado.");
 }
 
@@ -607,10 +816,10 @@ bool Sistema::procesarLinea(const std::string& linea) {
       return agregarHorario(nrc, dia, franja);
    }
 
-   // R|fecha|nrc|cedula|franja|ingreso|salida|estado
+   // R|fecha|nrc|cedula|franja|ingreso|salida|estado|activo  (activo no existe en archivos viejos)
    if (tipo == "R") {
-      if (separadores != 7) return fallo("formato de registro incorrecto");
-      std::string fecha, nrc, cedula, textoFranja, textoIngreso, textoSalida, estado;
+      if (separadores != 7 && separadores != 8) return fallo("formato de registro incorrecto");
+      std::string fecha, nrc, cedula, textoFranja, textoIngreso, textoSalida, estado, textoActivo;
       std::getline(campos, fecha, '|');
       std::getline(campos, nrc, '|');
       std::getline(campos, cedula, '|');
@@ -618,6 +827,7 @@ bool Sistema::procesarLinea(const std::string& linea) {
       std::getline(campos, textoIngreso, '|');
       std::getline(campos, textoSalida, '|');
       std::getline(campos, estado, '|');
+      if (separadores == 8) std::getline(campos, textoActivo, '|');
 
       if (!validarFecha(fecha)) return fallo("fecha invalida");
       if (!motivoNrcInvalido(nrc).empty()) return fallo("NRC invalido");
@@ -629,7 +839,16 @@ bool Sistema::procesarLinea(const std::string& linea) {
       // El estado guardado debe coincidir con el que se deduce de las horas.
       if (estado != RegistroAsistencia::estadoTexto(franja, ingreso))
          return fallo("el estado no coincide con las horas");
-      return cargarRegistro(fecha, nrc, cedula, franja, ingreso, salida);
+      bool activo = false;
+      if (separadores == 8) {
+         if (textoActivo != "0" && textoActivo != "1") return fallo("la bandera activo debe ser 0 o 1");
+         activo = (textoActivo == "1");
+      } else {
+         // Archivo viejo: queda activo si tiene ingreso y no tiene salida. Si ya paso su
+         // tolerancia, cerrarRegistrosVencidos lo cerrara como SIN SALIDA.
+         activo = (ingreso >= 0 && salida < 0);
+      }
+      return cargarRegistro(fecha, nrc, cedula, franja, ingreso, salida, activo);
    }
 
    return fallo("tipo de linea desconocido");
@@ -676,7 +895,7 @@ bool Sistema::guardar() {
       std::ofstream salida(temporal.c_str());
       if (!salida.is_open()) return fallo("No se pudo crear el archivo " + temporal);
       salida << "# Sistema de asistencia docente - archivo generado por el programa\n";
-      salida << "VERSION|1\n";
+      salida << "VERSION|2\n";
 
       // Docentes
       for (Nodo<Docente>* n = docentes.getCabeza(); n != nullptr; n = n->siguiente) {
@@ -703,7 +922,7 @@ bool Sistema::guardar() {
          escribirMinutos(salida, r->getHoraIngreso());
          salida << '|';
          escribirMinutos(salida, r->getHoraSalida());
-         salida << '|' << r->getEstado() << '\n';
+         salida << '|' << r->getEstado() << '|' << (r->isActivo() ? '1' : '0') << '\n';
       }
 
       salida.flush();

@@ -340,6 +340,21 @@ int diaDeLaSemana(const std::string& fecha) {
    return f.tm_wday;                                          // mktime completa el dia de la semana
 }
 
+////////////////////////////////////////////////////////////////////////
+// Name:       Utilidades::fechaAEntero(fecha)
+// Purpose:    Implementation of Utilidades::fechaAEntero()
+// Parameters:
+// - fecha
+// Return:     int
+////////////////////////////////////////////////////////////////////////
+// Convierte una fecha dd/mm/aaaa ya validada en el entero aaaammdd ("05/11/2026" -> 20261105).
+// Asi dos fechas se comparan con < y > (la mas antigua es la menor). 0 si no es valida.
+int fechaAEntero(const std::string& fecha) {
+   if (!validarFecha(fecha)) return 0;
+   return std::stoi(fecha.substr(6, 4)) * 10000 + std::stoi(fecha.substr(3, 2)) * 100 +
+          std::stoi(fecha.substr(0, 2));
+}
+
 // ------------------------------------------------------------------ reloj
 
 ////////////////////////////////////////////////////////////////////////

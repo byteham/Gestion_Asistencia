@@ -49,11 +49,11 @@ flowchart TD
     G -- Si --> X4([Error: fuera del horario 07:00 - 21:00])
     G -- No --> H{"Tiene un curso con horario<br/>(dia, franja)?"}
     H -- No --> X5([Error: no tiene clase en esa franja])
-    H -- Si --> I{"Tiene otro registro ACTIVO<br/>en esa fecha?"}
-    I -- Si --> X6([Error: registre primero la salida del NRC activo])
-    I -- No --> J{"Ya existe registro<br/>(fecha, NRC, franja)?"}
+    H -- Si --> J{"Ya existe registro<br/>(fecha, NRC, franja)?"}
     J -- Si --> X7([Error: ya registro su ingreso])
-    J -- No --> K{"minutos >= fin - 10?"}
+    J -- No --> I{"Tiene otro registro ACTIVO<br/>en esa fecha?"}
+    I -- Si --> X6([Error: registre primero la salida del NRC activo])
+    I -- No --> K{"minutos >= fin - 10?"}
     K -- Si --> X8([Error: ya es horario de salida])
     K -- No --> L["new RegistroAsistencia(...)<br/>activo = true<br/>insertar en ListaDoble registros"]
     L --> M["insertarEnHash(registro)"]

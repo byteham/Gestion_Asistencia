@@ -36,8 +36,11 @@ Menu::Menu(const std::string& ruta) : sistema(ruta), horaSimulada(false), minuto
 // Return:     void
 ////////////////////////////////////////////////////////////////////////
 // Si no hay una hora simulada, toma la fecha y hora reales del computador.
+// Luego cierra como SIN SALIDA los registros cuya tolerancia ya paso (vale igual
+// con la hora simulada) y, si cerro alguno, guarda el archivo.
 void Menu::actualizarReloj() {
    if (!horaSimulada) ahora(fecha, minutos, dia);
+   if (sistema.cerrarRegistrosVencidos(fecha, minutos) > 0) sistema.guardar();
 }
 
 ////////////////////////////////////////////////////////////////////////
@@ -49,7 +52,10 @@ void Menu::actualizarReloj() {
 ////////////////////////////////////////////////////////////////////////
 // Muestra el mensaje que dejo Sistema ([OK] o [ERROR]). Si salio bien, guarda en el archivo.
 void Menu::mostrarResultado(bool exito) {
-   cout << (exito ? "\n  [OK] " : "\n  [ERROR] ") << sistema.getMensaje() << "\n";
+   const std::string& texto = sistema.getMensaje();
+   // Los mensajes de fecha ya empiezan con "Error:"; no se repite la etiqueta.
+   if (!exito && texto.compare(0, 6, "Error:") == 0) cout << "\n  " << texto << "\n";
+   else cout << (exito ? "\n  [OK] " : "\n  [ERROR] ") << texto << "\n";
    if (exito) guardarCambios();
 }
 
@@ -58,21 +64,28 @@ void Menu::mostrarResultado(bool exito) {
 // Purpose:    Implementation of Menu::cargarDatos()
 // Return:     void
 ////////////////////////////////////////////////////////////////////////
-// Carga el archivo al iniciar y muestra cuantos datos entraron y que lineas se ignoraron.
+// Carga el archivo de datos y el de feriados al iniciar, y muestra cuantos datos
+// entraron y que lineas se ignoraron.
 void Menu::cargarDatos() {
    const int ignorados = sistema.cargar();
    if (ignorados < 0) {
       cout << "\n  No existe " << sistema.getRuta() << ": se creara al guardar el primer cambio.\n";
-      return;
+   } else {
+      cout << "\n  Datos cargados desde " << sistema.getRuta() << ": " << sistema.getDocentes().obtenerTamanio()
+           << " docente(s), " << sistema.getCursos().obtenerTamanio() << " curso(s), "
+           << sistema.getRegistros().obtenerTamanio() << " registro(s).\n";
+      if (ignorados > 0) cout << "  Aviso: " << ignorados << " linea(s) del archivo se ignoraron.\n";
    }
-   cout << "\n  Datos cargados desde " << sistema.getRuta() << ": " << sistema.getDocentes().obtenerTamanio()
-        << " docente(s), " << sistema.getCursos().obtenerTamanio() << " curso(s), "
-        << sistema.getRegistros().obtenerTamanio() << " registro(s).\n";
-   if (ignorados > 0) {
-      cout << "  Aviso: " << ignorados << " linea(s) del archivo se ignoraron:\n";
-      for (Nodo<std::string>* n = sistema.getAvisos().getCabeza(); n != nullptr; n = n->siguiente)
-         cout << "    - " << *(n->dato) << "\n";
-   }
+
+   const int cantidadFeriados = sistema.cargarFeriados();
+   if (cantidadFeriados < 0)
+      cout << "  [AVISO] No se pudo leer ni crear " << sistema.getRutaFeriados() << ": no se validaran feriados.\n";
+   else
+      cout << "  Feriados cargados desde " << sistema.getRutaFeriados() << ": " << cantidadFeriados << ".\n";
+
+   // Lineas rechazadas del archivo de datos y del de feriados.
+   for (Nodo<std::string>* n = sistema.getAvisos().getCabeza(); n != nullptr; n = n->siguiente)
+      cout << "    - " << *(n->dato) << "\n";
 }
 
 ////////////////////////////////////////////////////////////////////////
@@ -128,8 +141,9 @@ void Menu::ejecutar() {
 void Menu::registrarMarca(bool esIngreso) {
    encabezado(esIngreso ? "REGISTRAR INGRESO" : "REGISTRAR SALIDA");
    actualizarReloj();
-   if (dia < 1) {                   // 0 = domingo
-      cout << "\n  [ERROR] Hoy es domingo: no hay clases.\n";
+   // Sabados, domingos y feriados los rechaza Sistema (tambien con la hora simulada).
+   if (!sistema.validarDiaLaborable(fecha, dia)) {
+      cout << "\n  " << sistema.getMensaje() << "\n";
       pausar();
       return;
    }
@@ -299,15 +313,15 @@ void Menu::asignarDocente() {
 // Purpose:    Implementation of Menu::agregarHorario()
 // Return:     void
 ////////////////////////////////////////////////////////////////////////
-// Pide un NRC, un dia (1 a 6) y una franja (1 a 7) y agrega ese horario al curso.
+// Pide un NRC, un dia (1 a 5, de lunes a viernes) y una franja (1 a 7) y agrega ese horario al curso.
 void Menu::agregarHorario() {
    encabezado("AGREGAR HORARIO A UN NRC");
    std::string nrc;
    const Curso* curso = pedirCurso(nrc);
    if (curso == nullptr) return;
    cout << "  Curso: " << curso->getMateria() << "\n\n";
-   for (int d = 1; d <= 6; ++d) cout << "  [" << d << "] " << nombreDia(d) << "\n";
-   const int numeroDia = leerOpcion("  Dia: ", 1, 6);
+   for (int d = 1; d <= 5; ++d) cout << "  [" << d << "] " << nombreDia(d) << "\n";
+   const int numeroDia = leerOpcion("  Dia: ", 1, 5);
    cout << "\n";
    for (int f = 1; f <= FRANJAS; ++f) cout << "  [" << f << "] " << textoFranja(f) << "\n";
    const int numeroFranja = leerOpcion("  Franja: ", 1, FRANJAS);
@@ -354,7 +368,7 @@ void Menu::mostrarFila(const RegistroAsistencia* r) const {
         << std::setw(22) << nombre << std::setw(13) << textoFranja(r->getFranja())
         << std::setw(8) << (r->tieneIngreso() ? formatoHora(r->getHoraIngreso()) : "--")
         << std::setw(8) << (r->tieneSalida() ? formatoHora(r->getHoraSalida()) : "--")
-        << r->getEstado() << "\n";
+        << r->getEstado() << (r->esSinSalida() ? " / SIN SALIDA" : (r->isActivo() ? " / EN CLASE" : "")) << "\n";
 }
 
 ////////////////////////////////////////////////////////////////////////

@@ -33,7 +33,7 @@ private:
 };
 
 // ---------------------------------------------------------------------
-// Horario semanal de un curso: dia (1 = lunes ... 6 = sabado) y franja (1..7).
+// Horario semanal de un curso: dia (1 = lunes ... 5 = viernes) y franja (1..7).
 // ---------------------------------------------------------------------
 class Horario
 {
@@ -84,18 +84,25 @@ private:
 // Las horas se guardan en minutos desde la medianoche (07:05 -> 425).
 // -1 significa "sin registrar".
 // El estado no se almacena: se deduce de la hora de ingreso.
+// La bandera "activo" es true desde que se registra el ingreso hasta que se
+// registra la salida (o hasta que vence la tolerancia: queda SIN SALIDA).
 // ---------------------------------------------------------------------
 class RegistroAsistencia
 {
 public:
    RegistroAsistencia(std::string fecha, std::string nrc, std::string cedulaDocente,
-                      int franja, int ingreso, int salida)
+                      int franja, int ingreso, int salida, bool activo = false)
       : fecha_(std::move(fecha)), nrc_(std::move(nrc)), cedulaDocente_(std::move(cedulaDocente)),
-        franja_(franja), ingreso_(ingreso), salida_(salida) {}
+        franja_(franja), ingreso_(ingreso), salida_(salida), activo_(activo) {}
 
-   void registrarSalida(int minutos) { salida_ = minutos; }
+   // Al registrar la salida el docente deja de estar en clase: activo pasa a false.
+   void registrarSalida(int minutos) { salida_ = minutos; activo_ = false; }
    bool tieneIngreso() const { return ingreso_ >= 0; }
    bool tieneSalida() const { return salida_ >= 0; }
+   bool isActivo() const { return activo_; }
+   void setActivo(bool activo) { activo_ = activo; }
+   // true si ingreso, no registro la salida y el registro ya se cerro (paso fin + 10).
+   bool esSinSalida() const { return tieneIngreso() && !tieneSalida() && !activo_; }
 
    const std::string& getFecha() const { return fecha_; }
    const std::string& getNrc() const { return nrc_; }
@@ -118,6 +125,7 @@ private:
    int franja_;
    int ingreso_;        // minutos desde la medianoche, -1 si no hay
    int salida_;         // minutos desde la medianoche, -1 si no hay
+   bool activo_;        // true mientras el docente esta en clase (ingreso sin salida)
 };
 
 #endif

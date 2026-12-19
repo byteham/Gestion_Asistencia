@@ -456,7 +456,8 @@ void pruebasSistemaHorarios() {
    verificar(!s.agregarHorario("14872", 1, 1), "no se repite el mismo horario");
    verificar(contiene(s.getMensaje(), "ya tiene asignado"), "mensaje de horario repetido");
    verificar(!s.agregarHorario("14872", 0, 1), "dia 0 invalido");
-   verificar(contiene(s.getMensaje(), "entre 1 (Lunes) y 6 (Sabado)"), "mensaje de dia invalido");
+   verificar(contiene(s.getMensaje(), "entre 1 (Lunes) y 5 (Viernes)"), "mensaje de dia invalido");
+   verificar(!s.agregarHorario("14872", 6, 1), "dia 6 (sabado) invalido: no hay clases");
    verificar(!s.agregarHorario("14872", 7, 1), "dia 7 invalido");
    verificar(!s.agregarHorario("14872", 1, 0), "franja 0 invalida");
    verificar(contiene(s.getMensaje(), "entre 1 y 7"), "mensaje de franja invalida");
@@ -484,7 +485,7 @@ void pruebasSistemaHorarios() {
 }
 
 // =====================================================================
-// 8. Sistema: ingreso y salida
+// 8. Sistema: ingreso y salida (las horas avanzan en orden, como en la realidad)
 // =====================================================================
 void pruebasSistemaAsistencia() {
    seccion("Sistema: registrar ingreso y salida");
@@ -503,21 +504,14 @@ void pruebasSistemaAsistencia() {
    verificar(s.registrarIngreso(ANA, 1, 435, lunes), "ingreso con atraso a las 07:15");
    verificar(contiene(s.getMensaje(), "ATRASO"), "estado ATRASO en el mensaje");
 
-   verificar(!s.registrarIngreso(CARLOS, 0, 425, lunes), "domingo: no tiene clase");
-   verificar(contiene(s.getMensaje(), "No tiene clase asignada"), "mensaje de sin clase");
-   verificar(!s.registrarIngreso(CARLOS, 2, 425, lunes), "martes: no tiene clase");
+   verificar(!s.registrarIngreso(CARLOS, 0, 425, "01/11/2026"), "domingo: no hay clases");
+   verificar(contiene(s.getMensaje(), "Error: es domingo"), "mensaje de domingo");
    verificar(!s.registrarIngreso(CARLOS, 1, 360, lunes), "06:00: fuera de horario");
    verificar(contiene(s.getMensaje(), "Fuera del horario"), "mensaje de fuera de horario");
-   verificar(!s.registrarIngreso(CARLOS, 1, 1260, lunes), "21:00: fuera de horario");
    verificar(!s.registrarIngreso(ETHAM, 1, 425, lunes), "docente no registrado");
    verificar(contiene(s.getMensaje(), "No existe un docente"), "mensaje de docente no registrado");
    verificar(!s.registrarIngreso("123", 1, 425, lunes), "cedula invalida");
    verificar(contiene(s.getMensaje(), "exactamente 10 digitos"), "mensaje de cedula invalida");
-
-   // Segunda franja de Carlos (09:00-11:00): no se puede ingresar en los ultimos 10 minutos.
-   verificar(!s.registrarIngreso(CARLOS, 1, 655, lunes), "10:55: ya es horario de salida");
-   verificar(contiene(s.getMensaje(), "horario de salida"), "mensaje de horario de salida");
-   verificar(s.registrarIngreso(CARLOS, 1, 545, lunes), "ingreso en la franja 2 a las 09:05");
 
    // --- Salida ---
    verificar(!s.registrarSalida(CARLOS, 1, 510, lunes), "08:30: todavia no es hora de salida");
@@ -526,10 +520,20 @@ void pruebasSistemaAsistencia() {
    verificar(!s.registrarSalida(CARLOS, 1, 536, lunes), "no se puede salir dos veces");
    verificar(contiene(s.getMensaje(), "Ya registro su salida"), "mensaje de salida repetida");
 
+   // Segunda franja de Carlos (09:00-11:00).
+   verificar(s.registrarIngreso(CARLOS, 1, 545, lunes), "ingreso en la franja 2 a las 09:05");
+
    Sistema otro(ARCHIVO);
    cargarBase(otro);
    verificar(!otro.registrarSalida(CARLOS, 1, 535, lunes), "salida sin ingreso previo");
    verificar(contiene(otro.getMensaje(), "No tiene un ingreso registrado"), "mensaje de salida sin ingreso");
+   // No se puede ingresar en los ultimos 10 minutos de la franja.
+   verificar(!otro.registrarIngreso(CARLOS, 1, 655, lunes), "10:55: ya es horario de salida");
+   verificar(contiene(otro.getMensaje(), "horario de salida"), "mensaje de horario de salida");
+   verificar(!otro.registrarIngreso(CARLOS, 1, 1260, lunes), "21:00: fuera de horario");
+   // Otro dia (avanza el reloj: por eso va en un sistema aparte).
+   verificar(!otro.registrarIngreso(CARLOS, 2, 425, "03/11/2026"), "martes: no tiene clase");
+   verificar(contiene(otro.getMensaje(), "No tiene clase asignada"), "mensaje de sin clase");
 
    // --- El registro guardado tiene los datos correctos ---
    const RegistroAsistencia* primero = s.getRegistros().getCabeza()->dato;
@@ -538,6 +542,131 @@ void pruebasSistemaAsistencia() {
    verificarIgual(425, primero->getHoraIngreso(), "hora de ingreso del registro");
    verificarIgual(535, primero->getHoraSalida(), "hora de salida del registro");
    verificarIgual("PUNTUAL", primero->getEstado(), "estado del registro");
+
+   cerrarSeccion();
+}
+
+// =====================================================================
+// 8b. Sistema: controles de fecha y hora (fines de semana, feriados,
+//     tolerancia de salida y bandera activo)
+// =====================================================================
+void pruebasControlesFecha() {
+   seccion("Sistema: fines de semana, feriados, tolerancia y bandera activo");
+
+   const std::string FERIADOS = "pruebas_feriados_tmp.txt";
+   const std::string lunes = "09/11/2026";        // lunes que no es feriado
+
+   // --- Fines de semana ---
+   {
+      Sistema s(ARCHIVO, FERIADOS);
+      cargarBase(s);
+      verificar(!s.registrarIngreso(CARLOS, 6, 425, "07/11/2026"), "sabado rechazado");
+      verificarIgual("Error: es sabado, no hay clases", s.getMensaje(), "mensaje de sabado");
+      verificar(!s.registrarIngreso(CARLOS, 0, 425, "08/11/2026"), "domingo rechazado");
+      verificarIgual("Error: es domingo, no hay clases", s.getMensaje(), "mensaje de domingo");
+      verificar(!s.registrarSalida(CARLOS, 6, 535, "07/11/2026"), "salida en sabado rechazada");
+      verificar(s.validarDiaLaborable(lunes, 1), "un lunes normal es laborable");
+   }
+
+   // --- Feriados: si no existe el archivo se crea con los de Ecuador ---
+   std::remove(FERIADOS.c_str());
+   {
+      Sistema s(ARCHIVO, FERIADOS);
+      cargarBase(s);
+      verificarIgual(14, s.cargarFeriados(), "se crean y cargan 14 feriados por defecto");
+      std::string nombre;
+      verificar(s.esFeriado("25/12/2026", nombre), "25/12/2026 es feriado");
+      verificarIgual("Navidad", nombre, "nombre del feriado 25/12");
+      verificar(s.esFeriado("25/12/2030", nombre), "25/12 es feriado todos los anios");
+      verificar(s.esFeriado("16/02/2026", nombre), "16/02/2026 es Carnaval");
+      verificar(!s.esFeriado("16/02/2027", nombre), "16/02/2027 no es feriado (solo ese anio)");
+      verificar(s.esFeriado("08/02/2027", nombre), "08/02/2027 es Carnaval");
+      verificar(!s.esFeriado(lunes, nombre), "09/11/2026 no es feriado");
+      verificar(!s.registrarIngreso(CARLOS, 5, 425, "25/12/2026"), "ingreso en Navidad rechazado");
+      verificarIgual("Error: es feriado (25/12 Navidad)", s.getMensaje(), "mensaje de feriado");
+      verificar(!s.registrarIngreso(CARLOS, 1, 425, "02/11/2026"), "ingreso en Dia de Difuntos rechazado");
+      verificar(contiene(s.getMensaje(), "Dia de Difuntos"), "mensaje con el nombre del feriado");
+   }
+   // Archivo de feriados con lineas danadas: se ignoran y se avisa.
+   escribirArchivo(FERIADOS, "# comentario\n25/12|Navidad\n31/02|No existe\n01/01\n15/08/2026|Prueba\n");
+   {
+      Sistema s(ARCHIVO, FERIADOS);
+      verificarIgual(2, s.cargarFeriados(), "solo 2 feriados validos");
+      verificarIgual(2, static_cast<int>(s.getAvisos().obtenerTamanio()), "2 lineas de feriados ignoradas");
+   }
+   std::remove(FERIADOS.c_str());
+
+   // --- Tolerancia de salida (franja 1: 07:00-09:00, fin = 540) ---
+   {
+      Sistema s(ARCHIVO, FERIADOS);
+      cargarBase(s);
+      s.registrarIngreso(CARLOS, 1, 425, lunes);
+      verificar(s.getRegistros().getCabeza()->dato->isActivo(), "al registrar el ingreso queda activo");
+      verificar(!s.registrarSalida(CARLOS, 1, 529, lunes), "fin - 11 (08:49) rechazado");
+      verificar(contiene(s.getMensaje(), "entre las 08:50 y las 09:10"), "el mensaje indica el rango permitido");
+      verificar(s.registrarSalida(CARLOS, 1, 530, lunes), "fin - 10 (08:50) aceptado");
+      verificar(!s.getRegistros().getCabeza()->dato->isActivo(), "al registrar la salida activo = false");
+   }
+   {
+      Sistema s(ARCHIVO, FERIADOS);
+      cargarBase(s);
+      s.registrarIngreso(CARLOS, 1, 425, lunes);
+      // A las 09:05 la hora ya es de la franja 2, pero la salida busca el registro activo.
+      verificar(!s.registrarIngreso(CARLOS, 1, 545, lunes), "no ingresa a la franja 2 con la franja 1 activa");
+      verificar(contiene(s.getMensaje(), "Registre primero su salida"), "mensaje de clase activa");
+      verificar(s.registrarSalida(CARLOS, 1, 550, lunes), "fin + 10 (09:10) aceptado");
+      verificar(contiene(s.getMensaje(), "14872"), "la salida fue del NRC de la franja 1");
+      verificar(s.registrarIngreso(CARLOS, 1, 550, lunes), "despues de salir si ingresa a la franja 2");
+   }
+   {
+      Sistema s(ARCHIVO, FERIADOS);
+      cargarBase(s);
+      s.registrarIngreso(CARLOS, 1, 425, lunes);
+      verificar(!s.registrarSalida(CARLOS, 1, 551, lunes), "fin + 11 (09:11) rechazado");
+      verificar(contiene(s.getMensaje(), "SIN SALIDA"), "el registro queda SIN SALIDA");
+      const RegistroAsistencia* r = s.getRegistros().getCabeza()->dato;
+      verificar(!r->isActivo() && r->esSinSalida(), "SIN SALIDA: activo = false y sin hora de salida");
+   }
+   {
+      Sistema s(ARCHIVO, FERIADOS);
+      cargarBase(s);
+      s.registrarIngreso(CARLOS, 1, 425, lunes);
+      verificarIgual(0, s.cerrarRegistrosVencidos(lunes, 550), "a las 09:10 sigue activo");
+      verificarIgual(1, s.cerrarRegistrosVencidos(lunes, 551), "a las 09:11 se cierra como SIN SALIDA");
+      verificar(s.getRegistros().getCabeza()->dato->esSinSalida(), "esSinSalida despues de cerrar");
+      s.registrarIngreso(ANA, 1, 425, lunes);
+      verificarIgual(1, s.cerrarRegistrosVencidos("10/11/2026", 420), "al dia siguiente se cierra aunque sea temprano");
+   }
+
+   // --- La bandera activo se guarda y se carga (y los archivos viejos siguen funcionando) ---
+   {
+      Sistema s(ARCHIVO, FERIADOS);
+      cargarBase(s);
+      s.registrarIngreso(CARLOS, 1, 425, lunes);
+      s.registrarIngreso(ANA, 1, 425, lunes);
+      s.registrarSalida(ANA, 1, 535, lunes);
+      s.guardar();
+   }
+   {
+      Sistema s(ARCHIVO, FERIADOS);
+      verificarIgual(0, s.cargar(), "archivo con bandera activo: 0 lineas ignoradas");
+      verificar(s.getRegistros().getCabeza()->dato->isActivo(), "el registro de Carlos se cargo activo");
+      verificar(!s.getRegistros().getCola()->dato->isActivo(), "el registro de Ana se cargo inactivo");
+   }
+   escribirArchivo(ARCHIVO,
+      "D|1710034065|Carlos|Mendoza\n"
+      "C|14872|Estructura de Datos|1710034065\n"
+      "H|14872|1|1\n"
+      "H|14872|6|2\n"                                     // sabado: ya no se acepta
+      "R|09/11/2026|14872|1710034065|1|425|-|PUNTUAL\n"   // formato viejo, sin activo
+      "R|09/11/2026|14872|1710034065|1|425|-|PUNTUAL|2\n"); // bandera invalida
+   {
+      Sistema s(ARCHIVO, FERIADOS);
+      verificarIgual(2, s.cargar(), "horario de sabado y bandera invalida ignorados");
+      verificarIgual(1, static_cast<int>(s.getRegistros().obtenerTamanio()), "el registro viejo se cargo");
+      verificar(s.getRegistros().getCabeza()->dato->isActivo(), "registro viejo sin salida queda activo");
+   }
+   std::remove(ARCHIVO.c_str());
 
    cerrarSeccion();
 }
@@ -705,6 +834,7 @@ int main() {
    pruebasSistemaDocentesYCursos();
    pruebasSistemaHorarios();
    pruebasSistemaAsistencia();
+   pruebasControlesFecha();
    pruebasSistemaEliminar();
    pruebasSistemaArchivo();
 
