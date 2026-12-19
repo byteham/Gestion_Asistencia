@@ -2,7 +2,7 @@
  * Module:  Entidades.h
  * Author:  Usuario
  * Purpose: Declaration of the classes Docente, Horario, Curso, RegistroAsistencia
- *          y de las clases de nodo NodoArbol (y luego NodoHash, Vertice, Arista)
+ *          y de las clases de nodo NodoArbol, NodoHash, Vertice y Arista
  ***********************************************************************/
 
 #if !defined(__Asistencia_Entidades_h)
@@ -82,7 +82,8 @@ private:
 };
 
 // ---------------------------------------------------------------------
-// Curso (NRC) con su lista de horarios y el docente que lo dicta.
+// Curso (NRC) con su lista de horarios, el docente que lo dicta y el bloque
+// del campus donde se dicta (nombre de un vertice del grafo; vacio = sin bloque).
 // ---------------------------------------------------------------------
 class Curso
 {
@@ -92,6 +93,10 @@ public:
    const std::string& getNrc() const { return nrc_; }
    const std::string& getMateria() const { return materia_; }
    const std::string& getCedulaDocente() const { return cedulaDocente_; }
+   const std::string& getBloque() const { return bloque_; }
+   bool tieneBloque() const { return !bloque_.empty(); }
+   void setMateria(const std::string& materia) { materia_ = materia; }
+   void setBloque(const std::string& bloque) { bloque_ = bloque; }
    bool tieneDocente() const { return !cedulaDocente_.empty(); }   // vacio = sin docente
    void asignarDocente(const std::string& cedula) { cedulaDocente_ = cedula; }
 
@@ -110,6 +115,7 @@ private:
    std::string nrc_;
    std::string materia_;
    std::string cedulaDocente_;
+   std::string bloque_;                // vertice del campus ("Bloque B"); vacio si no tiene
    ListaDoble<Horario> horarios_;      // un curso puede tener varios horarios
 };
 
@@ -182,6 +188,66 @@ public:
 private:
    RegistroAsistencia* registro_;   // registro de asistencia (no es dueno)
    NodoHash* siguiente_;            // siguiente nodo de la cubeta (nullptr si es el ultimo)
+};
+
+// ---------------------------------------------------------------------
+// Grafo del campus (no dirigido, pesos en minutos a pie), con punteros:
+// la lista de vertices se enlaza con "siguiente" y cada vertice tiene su
+// propia lista de aristas. Nada de matrices ni arreglos.
+// Vertice y Arista solo guardan datos y punteros; toda la logica (cargar,
+// Dijkstra, caminos) esta en Sistema. Se crean siempre con new.
+// ---------------------------------------------------------------------
+class Arista;
+
+class Vertice
+{
+public:
+   Vertice(std::string nombre, double x, double y)
+      : nombre_(std::move(nombre)), x_(x), y_(y), aristas_(nullptr), siguiente_(nullptr),
+        distancia_(0), anterior_(nullptr), visitado_(false) {}
+
+   const std::string& getNombre() const { return nombre_; }
+   double getX() const { return x_; }
+   double getY() const { return y_; }
+   Arista* getAristas() const { return aristas_; }
+   Vertice* getSiguiente() const { return siguiente_; }
+   int getDistancia() const { return distancia_; }
+   Vertice* getAnterior() const { return anterior_; }
+   bool isVisitado() const { return visitado_; }
+   void setAristas(Arista* aristas) { aristas_ = aristas; }
+   void setSiguiente(Vertice* siguiente) { siguiente_ = siguiente; }
+   void setDistancia(int distancia) { distancia_ = distancia; }
+   void setAnterior(Vertice* anterior) { anterior_ = anterior; }
+   void setVisitado(bool visitado) { visitado_ = visitado; }
+
+private:
+   std::string nombre_;      // "DCCO", "Bloque B"...
+   double x_;                // posicion relativa en la ventana (0 a 1), para dibujarlo
+   double y_;
+   Arista* aristas_;         // primera arista que sale de este vertice
+   Vertice* siguiente_;      // siguiente vertice de la lista de vertices
+   int distancia_;           // Dijkstra: minutos desde el origen
+   Vertice* anterior_;       // Dijkstra: vertice previo en el camino mas corto
+   bool visitado_;           // Dijkstra: true cuando su distancia ya es definitiva
+};
+
+class Arista
+{
+public:
+   Arista(Vertice* destino, int minutos, Arista* siguiente)
+      : destino_(destino), minutos_(minutos), siguiente_(siguiente) {}
+
+   Vertice* getDestino() const { return destino_; }
+   int getMinutos() const { return minutos_; }
+   Arista* getSiguiente() const { return siguiente_; }
+   void setDestino(Vertice* destino) { destino_ = destino; }
+   void setMinutos(int minutos) { minutos_ = minutos; }
+   void setSiguiente(Arista* siguiente) { siguiente_ = siguiente; }
+
+private:
+   Vertice* destino_;        // vertice al que llega (no es dueno)
+   int minutos_;             // peso: minutos a pie
+   Arista* siguiente_;       // siguiente arista del mismo vertice
 };
 
 #endif

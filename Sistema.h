@@ -23,7 +23,7 @@
 //
 // Formato del archivo (una linea por dato, campos separados por '|'):
 //   D|cedula|nombres|apellidos                                  docente
-//   C|nrc|materia|cedulaDocente  (o '-' si no tiene)            curso
+//   C|nrc|materia|cedulaDocente|bloque  ('-' si no tiene; el bloque es opcional en archivos viejos)
 //   H|nrc|dia(1-5)|franja(1-7)                                  horario de un curso
 //   R|fecha|nrc|cedula|franja|ingreso|salida|estado|activo      asistencia (minutos, '-' si no hay;
 //                                                               activo 1/0, opcional en archivos viejos)
@@ -31,6 +31,10 @@
 // Archivo de feriados (feriados.txt), una linea por feriado:
 //   dd/mm|Nombre          se repite todos los anios
 //   dd/mm/aaaa|Nombre     solo ese anio
+//
+// Archivo del campus (campus.txt), grafo no dirigido con pesos en minutos:
+//   N|Nombre|x|y          vertice (x, y entre 0 y 1: posicion relativa en la ventana)
+//   A|Origen|Destino|min  camino entre dos vertices (crea una arista en cada sentido)
 // Al cargar, cada linea pasa por las mismas validaciones que el menu: una
 // linea invalida se ignora y se avisa, pero el programa nunca se cae.
 //
@@ -41,11 +45,15 @@
 // Tabla hash de asistencia por cedula (para CONSULTAS): tablaHash es un bloque
 // dinamico de TAMANIO_HASH punteros (new NodoHash*[31]); cada cubeta es una cadena
 // de NodoHash que apuntan a los RegistroAsistencia de la lista "registros".
+//
+// Grafo del campus: "vertices" es una lista enlazada de Vertice (con "siguiente");
+// cada Vertice tiene su lista de Arista. Dijkstra se calcula a mano desde el DCCO.
 class Sistema
 {
 public:
-   explicit Sistema(const std::string& ruta, const std::string& rutaFeriados = "feriados.txt");
-   ~Sistema();                                    // libera arbol y hash (las listas se liberan solas)
+   explicit Sistema(const std::string& ruta, const std::string& rutaFeriados = "feriados.txt",
+                    const std::string& rutaCampus = "campus.txt");
+   ~Sistema();                                    // libera arbol, hash y grafo (las listas se liberan solas)
    // No se copia: dos sistemas liberarian los mismos nodos.
    Sistema(const Sistema&) = delete;
    Sistema& operator=(const Sistema&) = delete;
@@ -54,6 +62,8 @@ public:
    bool registrarDocente(const std::string& cedula, const std::string& nombres, const std::string& apellidos);
    bool modificarDocente(const std::string& cedula, const std::string& nombres, const std::string& apellidos);
    bool crearCurso(const std::string& nrc, const std::string& materia);
+   bool modificarCurso(const std::string& nrc, const std::string& materia, const std::string& bloque);
+   bool asignarBloque(const std::string& nrc, const std::string& bloque);   // "" quita el bloque
    bool asignarDocente(const std::string& nrc, const std::string& cedula);
    bool agregarHorario(const std::string& nrc, int dia, int franja);
    bool eliminarDocente(const std::string& cedula);   // sus cursos quedan sin docente y se borran sus registros
@@ -102,6 +112,20 @@ public:
    int contarColisiones(int indice) const;                      // cedulas distintas en la cubeta - 1
    std::string cedulasEnCubeta(int indice) const;               // "1710034065(3) 0912345675(1)"
 
+   // --- Grafo del campus y rutas (Dijkstra) ---
+   int cargarCampus();       // lee campus.txt (lo crea si no existe); devuelve cuantos vertices cargo, -1 si falla
+   const Vertice* buscarVertice(const std::string& nombre) const;
+   bool agregarArista(const std::string& origen, const std::string& destino, int minutos);
+   bool dijkstra(const std::string& origen);           // deja distancia y anterior en cada vertice
+   std::string caminoA(const std::string& destino) const;   // "DCCO -> Bloque B -> Bloque D: 7 min" o ""
+   // Busca la proxima clase del docente desde ese dia y hora, y calcula la ruta desde el DCCO
+   // hasta su bloque. El texto queda en getMensaje() y el bloque destino por referencia.
+   bool rutaProximaClase(const std::string& cedula, int dia, int minutos, std::string& bloque);
+   int contarVertices() const;
+   int contarAristas() const;                          // caminos (cada uno cuenta una vez)
+   const Vertice* getVertices() const { return vertices; }   // solo lectura (para Graficos y Menu)
+   const std::string& getRutaCampus() const { return rutaCampus; }
+
    // --- Archivo ---
    int cargar();        // -1 si el archivo no existe; si no, cantidad de lineas ignoradas
    bool guardar();      // si falla, el motivo queda en getMensaje()
@@ -122,6 +146,7 @@ public:
 private:
    std::string ruta;                            // nombre del archivo de datos
    std::string rutaFeriados;                    // nombre del archivo de feriados
+   std::string rutaCampus;                      // nombre del archivo del campus
    std::string mensaje;                         // ultimo mensaje (exito o error)
    ListaDoble<Docente> docentes;
    ListaDoble<Curso> cursos;
@@ -136,6 +161,8 @@ private:
    int consultaAtrasos;
    int consultaAusencias;
    int consultaSinSalida;
+   Vertice* vertices;                           // primer vertice de la lista del grafo
+   std::string origenDijkstra;                  // origen del ultimo Dijkstra ("" si no se calculo)
 
    // Guardan el mensaje y devuelven false / true, para escribir "return fallo(...)" en una linea.
    bool fallo(const std::string& texto) { mensaje = texto; return false; }
@@ -176,6 +203,13 @@ private:
    void eliminarDelHash(const RegistroAsistencia* registro);
    void liberarHash();               // borra los NodoHash de todas las cubetas (no los registros)
    void liberarConsulta();           // borra la cadena del resultado y pone los contadores en 0
+
+   // Grafo
+   Vertice* ubicarVertice(const std::string& nombre) const;     // como buscarVertice pero modificable
+   Vertice* agregarVertice(const std::string& nombre, double x, double y);
+   bool crearCampusPorDefecto();
+   bool procesarLineaCampus(const std::string& linea);
+   void liberarGrafo();              // borra todas las aristas y vertices
 };
 
 #endif

@@ -83,7 +83,14 @@ void Menu::cargarDatos() {
    else
       cout << "  Feriados cargados desde " << sistema.getRutaFeriados() << ": " << cantidadFeriados << ".\n";
 
-   // Lineas rechazadas del archivo de datos y del de feriados.
+   const int lugares = sistema.cargarCampus();
+   if (lugares < 0)
+      cout << "  [AVISO] No se pudo leer ni crear " << sistema.getRutaCampus() << ": no habra rutas.\n";
+   else
+      cout << "  Campus cargado desde " << sistema.getRutaCampus() << ": " << lugares << " lugar(es), "
+           << sistema.contarAristas() << " camino(s).\n";
+
+   // Lineas rechazadas del archivo de datos, del de feriados y del campus.
    for (Nodo<std::string>* n = sistema.getAvisos().getCabeza(); n != nullptr; n = n->siguiente)
       cout << "    - " << *(n->dato) << "\n";
 }
@@ -114,21 +121,23 @@ void Menu::ejecutar() {
            << (horaSimulada ? "  (SIMULADA)" : "") << "\n\n"
            << "  [1] Registrar ingreso\n"
            << "  [2] Registrar salida\n"
-           << "  [3] Buscar docente por cedula (arbol binario)\n"
-           << "  [4] Consultar asistencia de un docente (tabla hash)\n"
-           << "  [5] Consultar asistencia de un docente en un rango de fechas\n"
-           << "  [6] Menu de administrador\n"
-           << "  [7] Simular fecha y hora (para pruebas)\n"
+           << "  [3] Ruta a mi proxima clase (Dijkstra desde el DCCO)\n"
+           << "  [4] Buscar docente por cedula (arbol binario)\n"
+           << "  [5] Consultar asistencia de un docente (tabla hash)\n"
+           << "  [6] Consultar asistencia de un docente en un rango de fechas\n"
+           << "  [7] Menu de administrador\n"
+           << "  [8] Simular fecha y hora (para pruebas)\n"
            << "  [0] Salir\n\n";
 
-      switch (leerOpcion("  Seleccione una opcion: ", 0, 7)) {
+      switch (leerOpcion("  Seleccione una opcion: ", 0, 8)) {
          case 1: registrarMarca(true); break;
          case 2: registrarMarca(false); break;
-         case 3: buscarDocenteArbol(); break;
-         case 4: consultarAsistencia(false); break;
-         case 5: consultarAsistencia(true); break;
-         case 6: menuAdministrador(); break;
-         case 7: simularFechaHora(); break;
+         case 3: rutaProximaClase(); break;
+         case 4: buscarDocenteArbol(); break;
+         case 5: consultarAsistencia(false); break;
+         case 6: consultarAsistencia(true); break;
+         case 7: menuAdministrador(); break;
+         case 8: simularFechaHora(); break;
          case 0: cout << "\nHasta luego.\n"; return;
       }
    }
@@ -304,6 +313,24 @@ void Menu::mostrarConsulta() const {
    cout.unsetf(std::ios::fixed);
 }
 
+////////////////////////////////////////////////////////////////////////
+// Name:       Menu::rutaProximaClase()
+// Purpose:    Implementation of Menu::rutaProximaClase()
+// Return:     void
+////////////////////////////////////////////////////////////////////////
+// Pide la cedula, busca la proxima clase del docente y muestra la ruta mas corta
+// desde el DCCO hasta su bloque: "DCCO -> Bloque B -> Bloque D: 7 min".
+void Menu::rutaProximaClase() {
+   encabezado("RUTA A MI PROXIMA CLASE");
+   actualizarReloj();
+   const std::string cedula = leerCedula("  Ingrese su cedula: ");
+   std::string bloque;
+   const bool exito = sistema.rutaProximaClase(cedula, dia, minutos, bloque);
+   cout << (exito ? "\n  [OK] " : "\n  [ERROR] ") << sistema.getMensaje() << "\n";
+   if (exito) ultimoDestino = bloque;
+   pausar();
+}
+
 // ---------------------------------------------------------------- administrador
 
 ////////////////////////////////////////////////////////////////////////
@@ -323,9 +350,10 @@ void Menu::menuAdministrador() {
            << "  [6] Formatear informacion\n"
            << "  [7] Cargar datos de ejemplo\n"
            << "  [8] Ver tabla hash de asistencia\n"
+           << "  [9] Rutas desde el DCCO a todos los bloques\n"
            << "  [0] Volver\n\n";
 
-      switch (leerOpcion("  Seleccione una opcion: ", 0, 8)) {
+      switch (leerOpcion("  Seleccione una opcion: ", 0, 9)) {
          case 1: menuDocentes(); break;
          case 2: menuCursos(); break;
          case 3: asignarDocente(); break;
@@ -334,6 +362,7 @@ void Menu::menuAdministrador() {
          case 6: formatearInformacion(); break;
          case 7: cargarDatosEjemplo(); break;
          case 8: verTablaHash(); break;
+         case 9: rutasDesdeDcco(); break;
          case 0: return;
       }
    }
@@ -374,8 +403,33 @@ void Menu::crearCurso() {
       cout << "  Error: ya existe un curso con el NRC " << nrc << ". Ingrese otro NRC.\n";
    }
    const std::string materia = leerTextoLetras("  Materia: ", "Materia", MAX_MATERIA, "Estructura de Datos");
-   mostrarResultado(sistema.crearCurso(nrc, materia));
+   const std::string bloque = pedirBloque();
+   if (sistema.crearCurso(nrc, materia) && !bloque.empty()) sistema.asignarBloque(nrc, bloque);
+   const bool exito = sistema.obtenerCurso(nrc) != nullptr;
+   if (exito) mostrarCurso(sistema.obtenerCurso(nrc));
+   mostrarResultado(exito);
    pausar();
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Menu::pedirBloque()
+// Purpose:    Implementation of Menu::pedirBloque()
+// Return:     std::string
+////////////////////////////////////////////////////////////////////////
+// Muestra los lugares del campus numerados y pide uno. 0 = sin bloque.
+std::string Menu::pedirBloque() {
+   if (sistema.getVertices() == nullptr) {
+      cout << "  (No hay mapa del campus cargado: el NRC quedara sin bloque.)\n";
+      return "";
+   }
+   cout << "\n  Bloque donde se dicta:\n  [0] Sin bloque\n";
+   int cantidad = 0;
+   for (const Vertice* v = sistema.getVertices(); v != nullptr; v = v->getSiguiente())
+      cout << "  [" << ++cantidad << "] " << v->getNombre() << "\n";
+   const int opcion = leerOpcion("  Bloque: ", 0, cantidad);
+   const Vertice* v = sistema.getVertices();
+   for (int i = 1; v != nullptr && i < opcion; ++i) v = v->getSiguiente();
+   return (opcion == 0 || v == nullptr) ? "" : v->getNombre();
 }
 
 ////////////////////////////////////////////////////////////////////////
@@ -556,6 +610,36 @@ void Menu::verTablaHash() const {
    pausar();
 }
 
+////////////////////////////////////////////////////////////////////////
+// Name:       Menu::rutasDesdeDcco()
+// Purpose:    Implementation of Menu::rutasDesdeDcco()
+// Return:     void
+////////////////////////////////////////////////////////////////////////
+// Calcula Dijkstra desde el DCCO y muestra la ruta mas corta a cada lugar del campus,
+// y cuantos NRC se dictan en cada uno.
+void Menu::rutasDesdeDcco() {
+   encabezado("RUTAS DESDE EL DCCO");
+   if (!sistema.dijkstra(VERTICE_ORIGEN)) {
+      cout << "  [ERROR] " << sistema.getMensaje() << "\n";
+      pausar();
+      return;
+   }
+   cout << "  Campus: " << sistema.contarVertices() << " lugares, " << sistema.contarAristas() << " caminos.\n\n";
+   for (const Vertice* v = sistema.getVertices(); v != nullptr; v = v->getSiguiente()) {
+      if (v->getNombre() == VERTICE_ORIGEN) continue;
+      int cursosAqui = 0;
+      for (Nodo<Curso>* n = sistema.getCursos().getCabeza(); n != nullptr; n = n->siguiente)
+         if (n->dato->getBloque() == v->getNombre()) ++cursosAqui;
+      const std::string camino = sistema.caminoA(v->getNombre());
+      cout << "  " << std::left << std::setw(19) << v->getNombre()
+           << (camino.empty() ? "sin camino desde el DCCO" : camino);
+      if (cursosAqui > 0) cout << "   (" << cursosAqui << " NRC)";
+      cout << "\n";
+   }
+   ultimoDestino.clear();
+   pausar();
+}
+
 // ---------------------------------------------------------------- funciones de apoyo
 
 ////////////////////////////////////////////////////////////////////////
@@ -623,6 +707,7 @@ void Menu::mostrarCurso(const Curso* curso) const {
    cout << "    NRC:       " << curso->getNrc() << "\n"
         << "    Materia:   " << curso->getMateria() << "\n"
         << "    Docente:   " << docente << "\n"
+        << "    Bloque:    " << (curso->tieneBloque() ? curso->getBloque() : "Sin bloque") << "\n"
         << "    Horarios:  " << horariosTexto(curso) << "\n";
 }
 
@@ -749,7 +834,7 @@ void Menu::modificarDocente() {
 // Purpose:    Implementation of Menu::menuCursos()
 // Return:     void
 ////////////////////////////////////////////////////////////////////////
-// Submenu de NRC: buscar, insertar, eliminar e imprimir.
+// Submenu de NRC: buscar, insertar, eliminar, imprimir y modificar.
 void Menu::menuCursos() {
    while (true) {
       encabezado("GESTION DE NRC");
@@ -757,13 +842,15 @@ void Menu::menuCursos() {
            << "  [2] Insertar NRC\n"
            << "  [3] Eliminar NRC\n"
            << "  [4] Imprimir NRC\n"
+           << "  [5] Modificar NRC (materia y bloque)\n"
            << "  [0] Volver\n\n";
 
-      switch (leerOpcion("  Seleccione una opcion: ", 0, 4)) {
+      switch (leerOpcion("  Seleccione una opcion: ", 0, 5)) {
          case 1: buscarCurso(); break;
          case 2: crearCurso(); break;
          case 3: eliminarCurso(); break;
          case 4: listarCursos(); break;
+         case 5: modificarCurso(); break;
          case 0: return;
       }
    }
@@ -841,7 +928,7 @@ void Menu::listarCursos() const {
       cout << "  No hay NRC registrados. Use la opcion Insertar NRC.\n";
    } else {
       cout << "  " << std::left << std::setw(8) << "NRC" << std::setw(26) << "Materia" << std::setw(24) << "Docente"
-           << "Horarios\n";
+           << std::setw(12) << "Bloque" << "Horarios\n";
       for (Nodo<Curso>* n = sistema.getCursos().getCabeza(); n != nullptr; n = n->siguiente) {
          const Curso* c = n->dato;
          std::string materia = c->getMateria();
@@ -852,11 +939,33 @@ void Menu::listarCursos() const {
             docente = (d != nullptr) ? d->nombreCompleto() : c->getCedulaDocente();
          }
          if (docente.size() > 22) docente.resize(22);
+         std::string bloque = c->tieneBloque() ? c->getBloque() : "-";
+         if (bloque.size() > 10) bloque.resize(10);
          cout << "  " << std::left << std::setw(8) << c->getNrc() << std::setw(26) << materia
-              << std::setw(24) << docente << horariosTexto(c) << "\n";
+              << std::setw(24) << docente << std::setw(12) << bloque << horariosTexto(c) << "\n";
       }
       cout << "\n  Total: " << sistema.getCursos().obtenerTamanio() << " NRC.\n";
    }
+   pausar();
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Menu::modificarCurso()
+// Purpose:    Implementation of Menu::modificarCurso()
+// Return:     void
+////////////////////////////////////////////////////////////////////////
+// MODIFICAR: cambia la materia y el bloque del campus de un NRC (el NRC no cambia).
+void Menu::modificarCurso() {
+   encabezado("MODIFICAR NRC");
+   std::string nrc;
+   const Curso* curso = pedirCurso(nrc);
+   if (curso == nullptr) return;
+   cout << "\n  Datos actuales:\n";
+   mostrarCurso(curso);
+   cout << "\n";
+   const std::string materia = leerTextoLetras("  Nueva materia: ", "Materia", MAX_MATERIA, "Estructura de Datos");
+   const std::string bloque = pedirBloque();
+   mostrarResultado(sistema.modificarCurso(nrc, materia, bloque));
    pausar();
 }
 
@@ -929,14 +1038,20 @@ void Menu::cargarDatosEjemplo() {
    contarResultado(sistema.agregarHorario("14872", 1, 1), correctos, omitidos);
    contarResultado(sistema.agregarHorario("16210", 1, 2), correctos, omitidos);
    contarResultado(sistema.agregarHorario("15033", 1, 1), correctos, omitidos);
+   contarResultado(sistema.agregarHorario("14872", 3, 1), correctos, omitidos);
+   // Bloques del campus (para la ruta con Dijkstra desde el DCCO).
+   contarResultado(sistema.asignarBloque("14872", "Bloque D"), correctos, omitidos);
+   contarResultado(sistema.asignarBloque("16210", "Bloque B"), correctos, omitidos);
+   contarResultado(sistema.asignarBloque("15033", "Laboratorios"), correctos, omitidos);
 
    cout << "\n  Operaciones realizadas: " << correctos << " de " << (correctos + omitidos) << ".\n";
    if (omitidos > 0) cout << "  Las omitidas ya existian o tenian un error (ver arriba).\n";
    cout << "  Datos de ejemplo:\n"
-        << "    Carlos Mendoza (cedula 1710034065): NRC 14872 Lunes 07:00-09:00 y NRC 16210 Lunes 09:00-11:00\n"
-        << "    Ana Paredes    (cedula 0912345675): NRC 15033 Lunes 07:00-09:00\n"
+        << "    Carlos Mendoza (cedula 1710034065): NRC 14872 (Bloque D) Lunes y Miercoles 07:00-09:00\n"
+        << "                                        NRC 16210 (Bloque B) Lunes 09:00-11:00\n"
+        << "    Ana Paredes    (cedula 0912345675): NRC 15033 (Laboratorios) Lunes 07:00-09:00\n"
         << "    Y 6 docentes mas sin NRC (para ver el arbol de busqueda con varios niveles).\n"
-        << "  Tip: use la opcion 5 del menu principal para simular un lunes laborable a las 07:05\n"
+        << "  Tip: use la opcion 8 del menu principal para simular un lunes laborable a las 07:05\n"
         << "       (por ejemplo 09/11/2026; el 02/11 es feriado).\n";
    if (correctos > 0) guardarCambios();
    pausar();

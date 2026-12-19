@@ -26,6 +26,8 @@ const int ANIO_MAXIMO = 2100;          // mayor anio aceptado en una fecha
 const int MAX_NOMBRE = 40;             // largo maximo de nombres y apellidos
 const int MAX_MATERIA = 50;            // largo maximo del nombre de una materia
 const int TAMANIO_HASH = 31;           // cubetas de la tabla hash de asistencia (numero primo)
+const int INFINITO = 1000000;          // Dijkstra: distancia de un vertice aun no alcanzado
+const char* const VERTICE_ORIGEN = "DCCO";   // las rutas se calculan desde el DCCO
 
 // La franja n es valida si esta entre 1 y 7.
 inline bool franjaValida(int n) { return n >= 1 && n <= FRANJAS; }

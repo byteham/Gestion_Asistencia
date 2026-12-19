@@ -24,6 +24,7 @@ private:
    int minutos;             // hora vigente en minutos desde la medianoche
    int dia;                 // 0 = domingo ... 6 = sabado
    std::string ultimaCedulaBuscada;   // ultima cedula buscada en el arbol (para resaltar su camino)
+   std::string ultimoDestino;         // ultimo bloque calculado con Dijkstra (para resaltar la ruta)
 
    void actualizarReloj();                 // si no hay simulacion, lee la hora real
    void mostrarResultado(bool exito);      // muestra el mensaje y, si salio bien, guarda en el archivo
@@ -44,6 +45,7 @@ private:
    void imprimirArbol(const NodoArbol* nodo, int nivel, const std::string& camino) const;
    void consultarAsistencia(bool conRango);                         // CONSULTA en la tabla hash
    void mostrarConsulta() const;                                    // tabla y resumen del resultado
+   void rutaProximaClase();                                         // Dijkstra desde el DCCO
 
    // Menu de administrador
    void menuAdministrador();
@@ -53,6 +55,7 @@ private:
    void formatearInformacion();
    void cargarDatosEjemplo();
    void verTablaHash() const;
+   void rutasDesdeDcco();
 
    // Gestion de docentes: buscar, insertar, eliminar, imprimir
    void menuDocentes();
@@ -68,6 +71,8 @@ private:
    void crearCurso();                // insertar
    void eliminarCurso();
    void listarCursos() const;        // imprimir
+   void modificarCurso();
+   std::string pedirBloque();        // elige un lugar del campus ("" = sin bloque)
 };
 
 #endif

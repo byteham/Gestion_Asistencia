@@ -31,6 +31,14 @@ bool leerMinutos(const std::string& texto, int& valor) {
    return leerEntero(texto, valor) && valor <= 1439;
 }
 
+// Lee un decimal entre 0 y 1 (coordenada relativa del campus, por ejemplo "0.35").
+bool leerCoordenada(const std::string& texto, double& valor) {
+   if (texto.empty() || texto.size() > 10) return false;
+   std::istringstream entrada(texto);
+   entrada >> valor;
+   return !entrada.fail() && entrada.eof() && valor >= 0.0 && valor <= 1.0;
+}
+
 // Escribe minutos en el archivo; si no hay hora escribe "-".
 void escribirMinutos(std::ostream& salida, int minutos) {
    if (minutos < 0) salida << '-';
@@ -40,16 +48,18 @@ void escribirMinutos(std::ostream& salida, int minutos) {
 }  // namespace
 
 ////////////////////////////////////////////////////////////////////////
-// Name:       Sistema::Sistema(r, rf)
+// Name:       Sistema::Sistema(r, rf, rc)
 // Purpose:    Implementation of Sistema::Sistema()
 // Parameters:
 // - r
 // - rf
+// - rc
 // Return:     
 ////////////////////////////////////////////////////////////////////////
-Sistema::Sistema(const std::string& r, const std::string& rf)
-   : ruta(r), rutaFeriados(rf), raizArbol(nullptr), tablaHash(nullptr), consulta(nullptr), consultaTotal(0),
-     consultaPuntuales(0), consultaAtrasos(0), consultaAusencias(0), consultaSinSalida(0) {
+Sistema::Sistema(const std::string& r, const std::string& rf, const std::string& rc)
+   : ruta(r), rutaFeriados(rf), rutaCampus(rc), raizArbol(nullptr), tablaHash(nullptr), consulta(nullptr),
+     consultaTotal(0), consultaPuntuales(0), consultaAtrasos(0), consultaAusencias(0), consultaSinSalida(0),
+     vertices(nullptr) {
    // Cubetas de la tabla hash: un bloque dinamico de punteros, todos vacios al inicio.
    tablaHash = new NodoHash*[TAMANIO_HASH];
    for (int i = 0; i < TAMANIO_HASH; ++i) tablaHash[i] = nullptr;
@@ -61,7 +71,8 @@ Sistema::Sistema(const std::string& r, const std::string& rf)
 // Return:     
 ////////////////////////////////////////////////////////////////////////
 // Libera todo lo creado con new que no pertenece a una lista: el resultado de la
-// consulta, los nodos de la tabla hash, el bloque de cubetas y los nodos del arbol.
+// consulta, los nodos de la tabla hash, el bloque de cubetas, los nodos del arbol
+// y los vertices y aristas del grafo.
 // Se libera antes que las listas: estos nodos solo apuntan a docentes y registros,
 // no los borran (de eso se encargan las listas al destruirse).
 Sistema::~Sistema() {
@@ -71,6 +82,7 @@ Sistema::~Sistema() {
    tablaHash = nullptr;
    liberarArbol(raizArbol);
    raizArbol = nullptr;
+   liberarGrafo();
 }
 
 // ---------------------------------------------------------------- consultas
@@ -273,6 +285,47 @@ bool Sistema::crearCurso(const std::string& nrc, const std::string& materia) {
 
    cursos.insertarFinal(new Curso(nrc, materia));
    return exito("Curso creado: NRC " + nrc + " - " + materia + ". Aun sin docente asignado.");
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::asignarBloque(nrc, bloque)
+// Purpose:    Implementation of Sistema::asignarBloque()
+// Parameters:
+// - nrc
+// - bloque
+// Return:     bool
+////////////////////////////////////////////////////////////////////////
+// Asigna el bloque del campus donde se dicta el curso. El bloque debe ser un vertice
+// del grafo (asi luego se puede calcular la ruta). Un bloque vacio quita el bloque.
+bool Sistema::asignarBloque(const std::string& nrc, const std::string& bloque) {
+   Curso* curso = buscarCurso(nrc);
+   if (curso == nullptr) return fallo("No existe un curso con el NRC " + nrc + ". Ingrese un NRC registrado.");
+   if (!bloque.empty() && ubicarVertice(bloque) == nullptr)
+      return fallo("El bloque \"" + bloque + "\" no existe en el mapa del campus (" + rutaCampus + ").");
+   curso->setBloque(bloque);
+   return exito(bloque.empty() ? "El NRC " + nrc + " quedo sin bloque." : "NRC " + nrc + " asignado al " + bloque + ".");
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::modificarCurso(nrc, materia, bloque)
+// Purpose:    Implementation of Sistema::modificarCurso()
+// Parameters:
+// - nrc
+// - materia
+// - bloque
+// Return:     bool
+////////////////////////////////////////////////////////////////////////
+// MODIFICAR: cambia la materia y el bloque de un curso. El NRC no cambia (es su clave).
+bool Sistema::modificarCurso(const std::string& nrc, const std::string& materia, const std::string& bloque) {
+   Curso* curso = buscarCurso(nrc);
+   if (curso == nullptr) return fallo("No existe un curso con el NRC " + nrc + ". Ingrese un NRC registrado.");
+   std::string motivo = motivoTextoInvalido(materia, "Materia", MAX_MATERIA, "Estructura de Datos");
+   if (!motivo.empty()) return fallo(motivo);
+   if (!bloque.empty() && ubicarVertice(bloque) == nullptr)
+      return fallo("El bloque \"" + bloque + "\" no existe en el mapa del campus (" + rutaCampus + ").");
+   curso->setMateria(materia);
+   curso->setBloque(bloque);
+   return exito("Curso modificado: NRC " + nrc + " - " + materia + (bloque.empty() ? ", sin bloque." : ", " + bloque + "."));
 }
 
 ////////////////////////////////////////////////////////////////////////
@@ -853,14 +906,19 @@ bool Sistema::procesarLinea(const std::string& linea) {
       return registrarDocente(cedula, nombres, apellidos);     // pasa por las mismas validaciones
    }
 
-   // C|nrc|materia|cedulaDocente (o '-')
+   // C|nrc|materia|cedulaDocente (o '-')|bloque (o '-'; no existe en archivos viejos)
    if (tipo == "C") {
-      if (separadores != 3) return fallo("formato de curso incorrecto");
-      std::string nrc, materia, cedula;
+      if (separadores != 3 && separadores != 4) return fallo("formato de curso incorrecto");
+      std::string nrc, materia, cedula, bloque;
       std::getline(campos, nrc, '|');
       std::getline(campos, materia, '|');
       std::getline(campos, cedula, '|');
-      return crearCurso(nrc, materia) && (cedula == "-" || asignarDocente(nrc, cedula));
+      if (separadores == 4) std::getline(campos, bloque, '|');
+      if (bloque == "-") bloque.clear();
+      if (!crearCurso(nrc, materia) || (cedula != "-" && !asignarDocente(nrc, cedula))) return false;
+      // El bloque se guarda tal cual: el campus puede cargarse despues que los datos.
+      buscarCurso(nrc)->setBloque(bloque);
+      return true;
    }
 
    // H|nrc|dia|franja
@@ -955,7 +1013,7 @@ bool Sistema::guardar() {
       std::ofstream salida(temporal.c_str());
       if (!salida.is_open()) return fallo("No se pudo crear el archivo " + temporal);
       salida << "# Sistema de asistencia docente - archivo generado por el programa\n";
-      salida << "VERSION|2\n";
+      salida << "VERSION|3\n";
 
       // Docentes
       for (Nodo<Docente>* n = docentes.getCabeza(); n != nullptr; n = n->siguiente) {
@@ -966,7 +1024,8 @@ bool Sistema::guardar() {
       for (Nodo<Curso>* n = cursos.getCabeza(); n != nullptr; n = n->siguiente) {
          const Curso* c = n->dato;
          salida << "C|" << c->getNrc() << '|' << c->getMateria() << '|'
-                << (c->tieneDocente() ? c->getCedulaDocente() : std::string("-")) << '\n';
+                << (c->tieneDocente() ? c->getCedulaDocente() : std::string("-")) << '|'
+                << (c->tieneBloque() ? c->getBloque() : std::string("-")) << '\n';
       }
       // Horarios de cada curso
       for (Nodo<Curso>* n = cursos.getCabeza(); n != nullptr; n = n->siguiente) {
@@ -1482,4 +1541,352 @@ std::string Sistema::cedulasEnCubeta(int indice) const {
       texto += (texto.empty() ? "" : " ") + cedula + "(" + std::to_string(cantidad) + ")";
    }
    return texto;
+}
+
+// ---------------------------------------------------------------- grafo del campus (Dijkstra)
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::ubicarVertice(nombre)
+// Purpose:    Implementation of Sistema::ubicarVertice()
+// Parameters:
+// - nombre
+// Return:     Vertice*
+////////////////////////////////////////////////////////////////////////
+// Recorre la lista de vertices y devuelve el que tiene ese nombre (nullptr si no existe).
+Vertice* Sistema::ubicarVertice(const std::string& nombre) const {
+   for (Vertice* v = vertices; v != nullptr; v = v->getSiguiente())
+      if (v->getNombre() == nombre) return v;
+   return nullptr;
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::buscarVertice(nombre)
+// Purpose:    Implementation of Sistema::buscarVertice()
+// Parameters:
+// - nombre
+// Return:     const Vertice*
+////////////////////////////////////////////////////////////////////////
+// Version de solo lectura de ubicarVertice, para usar desde Menu.
+const Vertice* Sistema::buscarVertice(const std::string& nombre) const { return ubicarVertice(nombre); }
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::agregarVertice(nombre, x, y)
+// Purpose:    Implementation of Sistema::agregarVertice()
+// Parameters:
+// - nombre
+// - x
+// - y
+// Return:     Vertice*
+////////////////////////////////////////////////////////////////////////
+// Crea el vertice con new y lo enlaza al FINAL de la lista (asi conserva el orden del
+// archivo). nullptr si el nombre ya existe.
+Vertice* Sistema::agregarVertice(const std::string& nombre, double x, double y) {
+   if (ubicarVertice(nombre) != nullptr) {
+      fallo("el lugar " + nombre + " esta repetido");
+      return nullptr;
+   }
+   Vertice* nuevo = new Vertice(nombre, x, y);
+   if (vertices == nullptr) {
+      vertices = nuevo;
+   } else {
+      Vertice* ultimo = vertices;
+      while (ultimo->getSiguiente() != nullptr) ultimo = ultimo->getSiguiente();
+      ultimo->setSiguiente(nuevo);
+   }
+   origenDijkstra.clear();             // el grafo cambio: el ultimo Dijkstra ya no vale
+   return nuevo;
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::agregarArista(origen, destino, minutos)
+// Purpose:    Implementation of Sistema::agregarArista()
+// Parameters:
+// - origen
+// - destino
+// - minutos
+// Return:     bool
+////////////////////////////////////////////////////////////////////////
+// Grafo NO dirigido: cada camino crea dos aristas (origen -> destino y destino -> origen),
+// insertadas al inicio de la lista de aristas de cada vertice.
+bool Sistema::agregarArista(const std::string& origen, const std::string& destino, int minutos) {
+   Vertice* a = ubicarVertice(origen);
+   Vertice* b = ubicarVertice(destino);
+   if (a == nullptr) return fallo("no existe el lugar " + origen);
+   if (b == nullptr) return fallo("no existe el lugar " + destino);
+   if (a == b) return fallo("un camino no puede ir de un lugar a si mismo");
+   if (minutos <= 0) return fallo("los minutos deben ser mayores que 0");
+   for (Arista* e = a->getAristas(); e != nullptr; e = e->getSiguiente())
+      if (e->getDestino() == b) return fallo("el camino " + origen + " - " + destino + " esta repetido");
+
+   a->setAristas(new Arista(b, minutos, a->getAristas()));
+   b->setAristas(new Arista(a, minutos, b->getAristas()));
+   origenDijkstra.clear();
+   return exito("Camino agregado.");
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::liberarGrafo()
+// Purpose:    Implementation of Sistema::liberarGrafo()
+// Return:     void
+////////////////////////////////////////////////////////////////////////
+// Borra cada vertice con todas sus aristas. Se guarda el "siguiente" antes de borrar.
+void Sistema::liberarGrafo() {
+   while (vertices != nullptr) {
+      Vertice* siguienteVertice = vertices->getSiguiente();
+      Arista* e = vertices->getAristas();
+      while (e != nullptr) {
+         Arista* siguienteArista = e->getSiguiente();
+         delete e;
+         e = siguienteArista;
+      }
+      delete vertices;
+      vertices = siguienteVertice;
+   }
+   origenDijkstra.clear();
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::contarVertices()
+// Purpose:    Implementation of Sistema::contarVertices()
+// Return:     int
+////////////////////////////////////////////////////////////////////////
+// Cantidad de vertices (lugares) del campus.
+int Sistema::contarVertices() const {
+   int cantidad = 0;
+   for (const Vertice* v = vertices; v != nullptr; v = v->getSiguiente()) ++cantidad;
+   return cantidad;
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::contarAristas()
+// Purpose:    Implementation of Sistema::contarAristas()
+// Return:     int
+////////////////////////////////////////////////////////////////////////
+// Cantidad de caminos. Cada camino son dos aristas (una en cada sentido): se divide para 2.
+int Sistema::contarAristas() const {
+   int cantidad = 0;
+   for (const Vertice* v = vertices; v != nullptr; v = v->getSiguiente())
+      for (const Arista* e = v->getAristas(); e != nullptr; e = e->getSiguiente()) ++cantidad;
+   return cantidad / 2;
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::crearCampusPorDefecto()
+// Purpose:    Implementation of Sistema::crearCampusPorDefecto()
+// Return:     bool
+////////////////////////////////////////////////////////////////////////
+// Crea campus.txt con un mapa de ejemplo de 10 lugares (luego se ajusta con datos reales).
+bool Sistema::crearCampusPorDefecto() {
+   std::ofstream salida(rutaCampus.c_str());
+   if (!salida.is_open()) return fallo("No se pudo crear el archivo " + rutaCampus);
+   salida << "# Mapa del campus. N|Nombre|x|y (x, y entre 0 y 1)   A|Origen|Destino|minutos a pie\n"
+             "N|DCCO|0.50|0.50\n"
+             "N|Bloque A|0.30|0.68\n"
+             "N|Bloque B|0.70|0.35\n"
+             "N|Bloque C|0.30|0.30\n"
+             "N|Bloque D|0.88|0.15\n"
+             "N|Bloque E|0.55|0.12\n"
+             "N|Bloque H|0.88|0.62\n"
+             "N|Biblioteca|0.55|0.85\n"
+             "N|Laboratorios|0.10|0.45\n"
+             "N|Entrada principal|0.12|0.88\n"
+             "A|DCCO|Bloque A|3\n"
+             "A|DCCO|Bloque B|4\n"
+             "A|DCCO|Bloque C|4\n"
+             "A|DCCO|Biblioteca|3\n"
+             "A|DCCO|Bloque H|5\n"
+             "A|Bloque B|Bloque D|3\n"
+             "A|Bloque B|Bloque E|3\n"
+             "A|Bloque C|Bloque E|4\n"
+             "A|Bloque C|Laboratorios|3\n"
+             "A|Bloque A|Laboratorios|4\n"
+             "A|Bloque H|Bloque D|6\n"
+             "A|Biblioteca|Bloque H|5\n"
+             "A|Bloque E|Bloque D|4\n"
+             "A|Entrada principal|Bloque A|4\n"
+             "A|Entrada principal|Biblioteca|6\n"
+             "A|Entrada principal|Laboratorios|5\n";
+   return salida.good();
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::procesarLineaCampus(linea)
+// Purpose:    Implementation of Sistema::procesarLineaCampus()
+// Parameters:
+// - linea
+// Return:     bool
+////////////////////////////////////////////////////////////////////////
+// Una linea de campus.txt: "N|Nombre|x|y" (vertice) o "A|Origen|Destino|minutos" (camino).
+bool Sistema::procesarLineaCampus(const std::string& linea) {
+   if (std::count(linea.begin(), linea.end(), '|') != 3) return fallo("debe tener 4 campos separados por '|'");
+   std::istringstream campos(linea);
+   std::string tipo, primero, segundo, tercero;
+   std::getline(campos, tipo, '|');
+   std::getline(campos, primero, '|');
+   std::getline(campos, segundo, '|');
+   std::getline(campos, tercero, '|');
+   primero = limpiar(primero);
+   segundo = limpiar(segundo);
+
+   if (tipo == "N") {
+      double x = 0, y = 0;
+      if (primero.empty() || primero.size() > MAX_NOMBRE) return fallo("nombre de lugar vacio o muy largo");
+      if (!leerCoordenada(segundo, x) || !leerCoordenada(limpiar(tercero), y))
+         return fallo("las coordenadas x, y deben ser decimales entre 0 y 1");
+      return agregarVertice(primero, x, y) != nullptr;
+   }
+   if (tipo == "A") {
+      int minutos = 0;
+      if (!leerEntero(limpiar(tercero), minutos) || minutos < 1 || minutos > 600)
+         return fallo("los minutos deben ser un entero entre 1 y 600");
+      return agregarArista(primero, segundo, minutos);
+   }
+   return fallo("tipo de linea desconocido (use N o A)");
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::cargarCampus()
+// Purpose:    Implementation of Sistema::cargarCampus()
+// Return:     int
+////////////////////////////////////////////////////////////////////////
+// Lee campus.txt (si no existe lo crea con el mapa de ejemplo). Las lineas con errores se
+// ignoran y se agregan a los avisos. Devuelve cuantos vertices cargo, o -1 si no pudo leerlo.
+int Sistema::cargarCampus() {
+   liberarGrafo();
+   std::ifstream entrada(rutaCampus.c_str());
+   if (!entrada.is_open()) {
+      if (!crearCampusPorDefecto()) return -1;
+      entrada.open(rutaCampus.c_str());
+      if (!entrada.is_open()) return -1;
+   }
+   int numero = 0;
+   std::string linea;
+   while (std::getline(entrada, linea)) {
+      ++numero;
+      linea = limpiar(linea);
+      if (linea.empty() || linea.front() == '#') continue;
+      if (!procesarLineaCampus(linea) && avisos.obtenerTamanio() < 5)
+         avisos.insertarFinal(new std::string(rutaCampus + " linea " + std::to_string(numero) + " ignorada: " + mensaje));
+   }
+   return contarVertices();
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::dijkstra(origen)
+// Purpose:    Implementation of Sistema::dijkstra()
+// Parameters:
+// - origen
+// Return:     bool
+////////////////////////////////////////////////////////////////////////
+// Dijkstra a mano, sin arreglos ni colas de prioridad:
+//  1. Todos los vertices empiezan con distancia INFINITO, sin anterior y sin visitar.
+//  2. El origen tiene distancia 0.
+//  3. En cada vuelta se recorre la lista de vertices y se toma el NO visitado con menor
+//     distancia; se marca como visitado y se "relajan" sus aristas: si pasar por el es
+//     mas corto para un vecino, se actualiza la distancia y el anterior del vecino.
+//  4. Termina cuando no quedan vertices alcanzables sin visitar.
+// El camino se reconstruye despues con caminoA siguiendo los punteros "anterior".
+bool Sistema::dijkstra(const std::string& origen) {
+   Vertice* inicio = ubicarVertice(origen);
+   if (inicio == nullptr) {
+      origenDijkstra.clear();
+      return fallo("No existe el lugar " + origen + " en el mapa del campus.");
+   }
+   for (Vertice* v = vertices; v != nullptr; v = v->getSiguiente()) {
+      v->setDistancia(INFINITO);
+      v->setAnterior(nullptr);
+      v->setVisitado(false);
+   }
+   inicio->setDistancia(0);
+
+   while (true) {
+      // Buscar el no visitado con menor distancia (recorriendo toda la lista).
+      Vertice* actual = nullptr;
+      for (Vertice* v = vertices; v != nullptr; v = v->getSiguiente())
+         if (!v->isVisitado() && (actual == nullptr || v->getDistancia() < actual->getDistancia())) actual = v;
+      if (actual == nullptr || actual->getDistancia() >= INFINITO) break;   // ya no hay alcanzables
+
+      actual->setVisitado(true);
+      for (Arista* e = actual->getAristas(); e != nullptr; e = e->getSiguiente()) {
+         Vertice* vecino = e->getDestino();
+         const int nueva = actual->getDistancia() + e->getMinutos();
+         if (!vecino->isVisitado() && nueva < vecino->getDistancia()) {
+            vecino->setDistancia(nueva);
+            vecino->setAnterior(actual);
+         }
+      }
+   }
+   origenDijkstra = origen;
+   return exito("Rutas calculadas desde " + origen + ".");
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::caminoA(destino)
+// Purpose:    Implementation of Sistema::caminoA()
+// Parameters:
+// - destino
+// Return:     std::string
+////////////////////////////////////////////////////////////////////////
+// Reconstruye el camino del ultimo Dijkstra: desde el destino se sigue "anterior" hasta
+// el origen, poniendo cada nombre ADELANTE. "DCCO -> Bloque B -> Bloque D: 7 min".
+// Devuelve "" si no se calculo Dijkstra, si el lugar no existe o si no hay camino.
+std::string Sistema::caminoA(const std::string& destino) const {
+   const Vertice* v = ubicarVertice(destino);
+   if (origenDijkstra.empty() || v == nullptr || v->getDistancia() >= INFINITO) return "";
+   const int total = v->getDistancia();
+   std::string camino = v->getNombre();
+   for (v = v->getAnterior(); v != nullptr; v = v->getAnterior()) camino = v->getNombre() + " -> " + camino;
+   return camino + ": " + std::to_string(total) + " min";
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::rutaProximaClase(cedula, dia, minutos, bloque)
+// Purpose:    Implementation of Sistema::rutaProximaClase()
+// Parameters:
+// - cedula
+// - dia
+// - minutos
+// - bloque
+// Return:     bool
+////////////////////////////////////////////////////////////////////////
+// Busca la proxima clase del docente: entre todos los horarios de sus cursos, la que
+// empieza antes contando desde este dia y hora (las de hoy que ya empezaron no cuentan;
+// si no hay mas esta semana, se toma la de la semana siguiente). Luego calcula con
+// Dijkstra la ruta desde el DCCO hasta el bloque de ese curso.
+bool Sistema::rutaProximaClase(const std::string& cedula, int dia, int minutos, std::string& bloque) {
+   bloque.clear();
+   if (!validarDocente(cedula)) return false;
+
+   const Curso* proximo = nullptr;
+   int proximoDia = 0, proximaFranja = 0, menorEspera = 0;
+   for (Nodo<Curso>* n = cursos.getCabeza(); n != nullptr; n = n->siguiente) {
+      const Curso* c = n->dato;
+      if (c->getCedulaDocente() != cedula) continue;
+      for (Nodo<Horario>* hn = c->getHorarios().getCabeza(); hn != nullptr; hn = hn->siguiente) {
+         // Minutos que faltan para esa clase (dias de diferencia * 1440 + diferencia de hora).
+         int dias = (hn->dato->getDia() - dia + 7) % 7;
+         if (dias == 0 && inicioFranja(hn->dato->getFranja()) < minutos) dias = 7;   // hoy ya empezo
+         const int espera = dias * 1440 + inicioFranja(hn->dato->getFranja()) - minutos;
+         if (proximo == nullptr || espera < menorEspera) {
+            proximo = c;
+            menorEspera = espera;
+            proximoDia = hn->dato->getDia();
+            proximaFranja = hn->dato->getFranja();
+         }
+      }
+   }
+   if (proximo == nullptr) return fallo("No tiene clases asignadas.");
+
+   const std::string clase = "Proxima clase: NRC " + proximo->getNrc() + " (" + proximo->getMateria() + ") el " +
+                             nombreDia(proximoDia) + " " + textoFranja(proximaFranja);
+   if (!proximo->tieneBloque())
+      return fallo(clase + ". El NRC no tiene un bloque asignado: pida al administrador que lo asigne.");
+   if (ubicarVertice(proximo->getBloque()) == nullptr)
+      return fallo(clase + ". El bloque " + proximo->getBloque() + " no esta en el mapa del campus.");
+   if (!dijkstra(VERTICE_ORIGEN)) return false;
+   const std::string camino = caminoA(proximo->getBloque());
+   if (camino.empty()) return fallo(clase + ". No hay un camino desde el DCCO hasta " + proximo->getBloque() + ".");
+
+   bloque = proximo->getBloque();
+   return exito(clase + " en el " + bloque + ".\n  Ruta: " + camino);
 }

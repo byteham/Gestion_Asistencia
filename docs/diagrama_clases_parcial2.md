@@ -29,6 +29,7 @@ classDiagram
         -int minutos
         -int dia
         -string ultimaCedulaBuscada (nuevo)
+        -string ultimoDestino (nuevo)
         +Menu(string rutaArchivo)
         +void ejecutar()
         -void actualizarReloj()
@@ -48,7 +49,7 @@ classDiagram
         -string estadoDelDia() (nuevo)
         -void modificarDocente() (nuevo)
         -void modificarCurso() (nuevo)
-        -void asignarBloque() (nuevo)
+        -string pedirBloque() (nuevo)
         -void buscarDocenteArbol() (nuevo)
         -void imprimirArbol(NodoArbol* nodo, int nivel, string camino) (nuevo)
         -void consultarAsistencia(bool conRango) (nuevo)
@@ -80,13 +81,15 @@ classDiagram
         -int consultaAusencias (nuevo)
         -int consultaSinSalida (nuevo)
         -Vertice* vertices (nuevo)
+        -string origenDijkstra (nuevo)
         +Sistema(string ruta, string rutaFeriados, string rutaCampus)
         +~Sistema() (nuevo)
         +bool registrarDocente(cedula, nombres, apellidos)
         +bool modificarDocente(cedula, nombres, apellidos) (nuevo)
         +bool eliminarDocente(cedula)
-        +bool crearCurso(nrc, materia, bloque)
+        +bool crearCurso(nrc, materia)
         +bool modificarCurso(nrc, materia, bloque) (nuevo)
+        +bool asignarBloque(nrc, bloque) (nuevo)
         +bool eliminarCurso(nrc)
         +bool asignarDocente(nrc, cedula)
         +bool agregarHorario(nrc, dia 1-5, franja)
@@ -113,7 +116,9 @@ classDiagram
         +Vertice* buscarVertice(nombre) (nuevo)
         +bool dijkstra(origen) (nuevo)
         +string caminoA(destino) (nuevo)
-        +bool rutaProximaClase(cedula, dia, minutos) (nuevo)
+        +bool rutaProximaClase(cedula, dia, minutos, string& bloque) (nuevo)
+        +int contarVertices() (nuevo)
+        +int contarAristas() (nuevo)
         +Vertice* getVertices() (nuevo)
         +const Docente* obtenerDocente(cedula) usa el arbol
         -Docente* buscarEnArbol(NodoArbol* nodo, cedula, int& comparaciones) (nuevo)
@@ -134,8 +139,11 @@ classDiagram
         -void liberarHash() (nuevo)
         -void liberarConsulta() (nuevo)
         -RegistroAsistencia* buscarRegistroActivo(cedula, fecha) (nuevo)
+        +bool agregarArista(origen, destino, minutos) (nuevo)
+        -Vertice* ubicarVertice(nombre) (nuevo)
         -Vertice* agregarVertice(nombre, x, y) (nuevo)
-        -bool agregarArista(origen, destino, minutos) (nuevo)
+        -bool crearCampusPorDefecto() (nuevo)
+        -bool procesarLineaCampus(linea) (nuevo)
         -void liberarGrafo() (nuevo)
     }
 
@@ -224,6 +232,8 @@ classDiagram
         <<namespace>>
         +MINUTOS_TOLERANCIA = 10 (nuevo)
         +TAMANIO_HASH = 31 (nuevo)
+        +INFINITO = 1000000 (nuevo)
+        +VERTICE_ORIGEN = DCCO (nuevo)
         +ahora(fecha, minutos, diaSemana)
         +fechaAEntero(fecha) int (nuevo)
     }

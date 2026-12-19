@@ -949,6 +949,136 @@ void pruebasHash() {
 }
 
 // =====================================================================
+// 8e. Grafo del campus y Dijkstra desde el DCCO
+// =====================================================================
+void pruebasGrafo() {
+   seccion("Grafo del campus y Dijkstra");
+
+   const std::string CAMPUS = "pruebas_campus_tmp.txt";
+   const std::string FERIADOS = "pruebas_feriados_tmp.txt";
+
+   // --- Grafo pequenio: DCCO-X 4, DCCO-Y 1, Y-X 2, X-Z 1, W aislado ---
+   escribirArchivo(CAMPUS,
+      "# grafo de prueba\n"
+      "N|DCCO|0.5|0.5\n"
+      "N|X|0.8|0.5\n"
+      "N|Y|0.5|0.2\n"
+      "N|Z|0.9|0.9\n"
+      "N|W|0.1|0.1\n"
+      "A|DCCO|X|4\n"
+      "A|DCCO|Y|1\n"
+      "A|Y|X|2\n"
+      "A|X|Z|1\n");
+   {
+      Sistema s(ARCHIVO, FERIADOS, CAMPUS);
+      verificarIgual(5, s.cargarCampus(), "5 vertices cargados");
+      verificarIgual(4, s.contarAristas(), "4 caminos (no dirigidos)");
+      verificarIgual("", s.caminoA("Z"), "sin Dijkstra no hay camino calculado");
+      verificar(s.dijkstra("DCCO"), "Dijkstra desde el DCCO");
+      verificarIgual(4, s.buscarVertice("Z")->getDistancia(), "distancia minima a Z = 4");
+      verificarIgual(3, s.buscarVertice("X")->getDistancia(), "a X conviene pasar por Y (3 y no 4)");
+      verificarIgual("DCCO -> Y -> X -> Z: 4 min", s.caminoA("Z"), "camino reconstruido con 'anterior'");
+      verificarIgual("DCCO: 0 min", s.caminoA("DCCO"), "camino al propio origen");
+      verificarIgual("", s.caminoA("W"), "un lugar aislado no tiene camino");
+      verificar(s.buscarVertice("W")->getDistancia() >= INFINITO, "W queda con distancia infinita");
+      verificarIgual("", s.caminoA("Nada"), "lugar inexistente: sin camino");
+      verificar(s.dijkstra("Z"), "Dijkstra desde Z");
+      verificarIgual("Z -> X -> Y -> DCCO: 4 min", s.caminoA("DCCO"), "no dirigido: el camino de vuelta existe");
+      verificar(!s.dijkstra("Nada"), "Dijkstra desde un origen inexistente falla");
+      verificarIgual("", s.caminoA("Z"), "tras un Dijkstra fallido no se usan distancias viejas");
+
+      // agregarArista: validaciones
+      verificar(!s.agregarArista("DCCO", "X", 9), "camino repetido rechazado");
+      verificar(!s.agregarArista("DCCO", "DCCO", 2), "camino a si mismo rechazado");
+      verificar(!s.agregarArista("DCCO", "Nada", 2), "camino a un lugar inexistente rechazado");
+      verificar(!s.agregarArista("DCCO", "W", 0), "camino de 0 minutos rechazado");
+      verificar(s.agregarArista("DCCO", "W", 2), "agregar camino DCCO - W");
+      s.dijkstra("DCCO");
+      verificarIgual("DCCO -> W: 2 min", s.caminoA("W"), "ahora W es alcanzable");
+   }
+
+   // --- Lineas danadas del campus: se ignoran y se avisa ---
+   escribirArchivo(CAMPUS,
+      "N|DCCO|0.5|0.5\n"
+      "N|A|0.2|0.2\n"
+      "N|DCCO|0.1|0.1\n"        // repetido
+      "N|B|1.5|0.2\n"           // coordenada fuera de 0..1
+      "A|DCCO|C|3\n"            // C no existe
+      "A|DCCO|A|cero\n"         // minutos no numericos
+      "X|algo|mas|datos\n"      // tipo desconocido
+      "A|DCCO|A|3\n");
+   {
+      Sistema s(ARCHIVO, FERIADOS, CAMPUS);
+      verificarIgual(2, s.cargarCampus(), "solo 2 vertices validos");
+      verificarIgual(1, s.contarAristas(), "solo 1 camino valido");
+      verificarIgual(5, static_cast<int>(s.getAvisos().obtenerTamanio()), "las lineas danadas generan avisos");
+   }
+
+   // --- Campus por defecto (se crea si no existe) ---
+   std::remove(CAMPUS.c_str());
+   {
+      Sistema s(ARCHIVO, FERIADOS, CAMPUS);
+      verificarIgual(10, s.cargarCampus(), "campus por defecto con 10 lugares");
+      verificarIgual(16, s.contarAristas(), "campus por defecto con 16 caminos");
+      verificar(s.buscarVertice("Entrada principal") != nullptr, "existe la Entrada principal");
+      verificar(s.dijkstra(VERTICE_ORIGEN), "Dijkstra desde el DCCO en el campus");
+      verificarIgual("DCCO -> Bloque B -> Bloque D: 7 min", s.caminoA("Bloque D"), "ruta al Bloque D");
+      verificarIgual("DCCO -> Bloque A -> Entrada principal: 7 min", s.caminoA("Entrada principal"), "ruta a la entrada");
+      verificarIgual(7, s.buscarVertice("Laboratorios")->getDistancia(), "distancia a Laboratorios");
+
+      // --- Bloque de cada NRC y ruta a la proxima clase ---
+      cargarBase(s);
+      verificar(s.asignarBloque("14872", "Bloque D"), "asignar Bloque D al 14872");
+      verificar(s.asignarBloque("16210", "Bloque B"), "asignar Bloque B al 16210");
+      verificar(!s.asignarBloque("15033", "Bloque Z"), "bloque inexistente rechazado");
+      verificar(contiene(s.getMensaje(), "no existe"), "mensaje de bloque inexistente");
+      verificar(!s.asignarBloque("99999", "Bloque B"), "bloque a un NRC inexistente rechazado");
+
+      std::string bloque;
+      verificar(s.rutaProximaClase(CARLOS, 1, 360, bloque), "lunes 06:00: ruta a la proxima clase");
+      verificarIgual("Bloque D", bloque, "la proxima es el 14872 en el Bloque D");
+      verificar(contiene(s.getMensaje(), "DCCO -> Bloque B -> Bloque D: 7 min"), "el mensaje trae la ruta");
+      verificar(s.rutaProximaClase(CARLOS, 1, 480, bloque), "lunes 08:00 (la franja 1 ya empezo)");
+      verificarIgual("Bloque B", bloque, "la proxima es el 16210 en el Bloque B");
+      verificar(contiene(s.getMensaje(), "DCCO -> Bloque B: 4 min"), "ruta directa al Bloque B");
+      verificar(s.rutaProximaClase(CARLOS, 1, 600, bloque), "lunes 10:00: ya no hay mas clases ese dia");
+      verificarIgual("Bloque D", bloque, "la proxima es el lunes siguiente (14872)");
+      verificar(s.rutaProximaClase(CARLOS, 6, 600, bloque), "sabado: la proxima es el lunes");
+      verificarIgual("Bloque D", bloque, "desde el sabado tambien es el 14872");
+      verificar(!s.rutaProximaClase(ANA, 1, 360, bloque), "el NRC de Ana no tiene bloque");
+      verificar(contiene(s.getMensaje(), "no tiene un bloque"), "mensaje de NRC sin bloque");
+      verificarIgual("", bloque, "sin ruta no hay bloque");
+      verificar(!s.rutaProximaClase(ETHAM, 1, 360, bloque), "docente inexistente");
+      s.registrarDocente(ETHAM, "Etham", "Paredes");
+      verificar(!s.rutaProximaClase(ETHAM, 1, 360, bloque), "docente sin clases");
+      verificar(contiene(s.getMensaje(), "No tiene clases asignadas"), "mensaje de docente sin clases");
+
+      // --- Modificar NRC ---
+      verificar(s.modificarCurso("15033", "Programacion Web", "Laboratorios"), "modificar materia y bloque");
+      verificarIgual("Programacion Web", s.obtenerCurso("15033")->getMateria(), "materia modificada");
+      verificarIgual("Laboratorios", s.obtenerCurso("15033")->getBloque(), "bloque modificado");
+      verificar(s.rutaProximaClase(ANA, 1, 360, bloque), "ahora Ana si tiene ruta");
+      verificar(!s.modificarCurso("15033", "Web 2", "Laboratorios"), "materia invalida rechazada");
+      verificar(s.asignarBloque("15033", ""), "quitar el bloque");
+      verificar(!s.obtenerCurso("15033")->tieneBloque(), "el NRC quedo sin bloque");
+      s.asignarBloque("15033", "Laboratorios");
+
+      // --- El bloque se guarda y se carga ---
+      s.guardar();
+   }
+   {
+      Sistema s(ARCHIVO, FERIADOS, CAMPUS);
+      verificarIgual(0, s.cargar(), "archivo con bloques cargado sin errores");
+      verificarIgual("Bloque D", s.obtenerCurso("14872")->getBloque(), "se cargo el bloque del 14872");
+      verificarIgual("Laboratorios", s.obtenerCurso("15033")->getBloque(), "se cargo el bloque del 15033");
+   }
+   std::remove(CAMPUS.c_str());
+   std::remove(ARCHIVO.c_str());
+
+   cerrarSeccion();
+}
+
+// =====================================================================
 // 9. Sistema: eliminar docentes y cursos
 // =====================================================================
 void pruebasSistemaEliminar() {
@@ -1114,6 +1244,7 @@ int main() {
    pruebasControlesFecha();
    pruebasArbol();
    pruebasHash();
+   pruebasGrafo();
    pruebasSistemaEliminar();
    pruebasSistemaArchivo();
 
