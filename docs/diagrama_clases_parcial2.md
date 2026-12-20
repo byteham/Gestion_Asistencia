@@ -49,17 +49,17 @@ classDiagram
         -void mostrarError(string texto) (nuevo)
         -void mostrarAviso(string texto) (nuevo)
         -string estadoDelDia(color&) (nuevo)
-        -void modificarDocente() (nuevo)
-        -void modificarCurso() (nuevo)
+        -string pedirBloque() (nuevo)
+        -string pedirOrigen() (nuevo)
+        -Docente* pedirDocente(string mensaje, string& cedula) (nuevo)
         -string pedirLugar(string titulo, string ninguno) (nuevo)
         -void buscarDocenteArbol() (nuevo)
-        -void imprimirArbol(NodoArbol* nodo, int nivel, string camino) (nuevo)
-        -void consultarAsistencia(bool conRango) (nuevo)
+        -void consultarAsistencia() (nuevo)
         -void mostrarConsulta() (nuevo)
         -void verTablaHash() (nuevo)
         -void consultarFeriado() (nuevo)
+        -void asignarFeriado() (nuevo)
         -void rutaProximaClase() (nuevo)
-        -void rutasDesdeDcco() (nuevo)
         -void verArbolGrafico() (nuevo)
         -void verGrafoGrafico() (nuevo)
     }
@@ -74,6 +74,9 @@ classDiagram
         -ListaDoble~RegistroAsistencia~ registros
         -ListaDoble~string~ avisos
         -ListaDoble~string~ feriados (nuevo)
+        -bool simulando (nuevo)
+        -string revisionFecha (nuevo)
+        -int revisionMinutos (nuevo)
         -NodoArbol* raizArbol (nuevo)
         -NodoHash** tablaHash (nuevo)
         -NodoHash* consulta (nuevo)
@@ -87,10 +90,8 @@ classDiagram
         +Sistema(string ruta, string rutaFeriados, string rutaCampus)
         +~Sistema() (nuevo)
         +bool registrarDocente(cedula, nombres, apellidos)
-        +bool modificarDocente(cedula, nombres, apellidos) (nuevo)
         +bool eliminarDocente(cedula)
         +bool crearCurso(nrc, materia)
-        +bool modificarCurso(nrc, materia, bloque) (nuevo)
         +bool asignarBloque(nrc, bloque) (nuevo)
         +bool eliminarCurso(nrc)
         +bool asignarDocente(nrc, cedula)
@@ -99,6 +100,7 @@ classDiagram
         +bool registrarSalida(cedula, dia, minutos, fecha)
         +int cerrarRegistrosVencidos(fecha, minutos) (nuevo)
         +int cargarFeriados() (nuevo)
+        +bool agregarFeriado(fecha, motivo) (nuevo)
         +bool esFeriado(fecha, string& nombre) (nuevo)
         +bool validarDiaLaborable(fecha, diaSemana) (nuevo)
         +Docente* buscarEnArbol(cedula, int& comparaciones) (nuevo)
@@ -107,7 +109,7 @@ classDiagram
         +int contarNodosArbol(NodoArbol* nodo) (nuevo)
         +NodoArbol* getRaizArbol() (nuevo)
         +int funcionHash(cedula) (nuevo)
-        +bool consultarAsistencia(cedula, desde, hasta) (nuevo)
+        +bool consultarAsistencia(cedula) (nuevo)
         +NodoHash* getConsulta() (nuevo)
         +double getPorcentajePuntualidad() (nuevo)
         +NodoHash* getCubeta(int indice) (nuevo)
@@ -118,9 +120,12 @@ classDiagram
         +Vertice* buscarVertice(nombre) (nuevo)
         +bool dijkstra(origen) (nuevo)
         +string caminoA(destino) (nuevo)
-        +bool rutaProximaClase(cedula, dia, minutos, string& bloque) (nuevo)
+        +bool rutaProximaClase(cedula, dia, minutos, string& bloque, string origen, string fecha) (nuevo)
+        +int registrarAusencias(desde, minutosDesde, hasta, minutosHasta) (nuevo)
+        +int revisarAusencias(fecha, minutos) (nuevo)
+        +bool iniciarSimulacion() (nuevo)
+        +bool terminarSimulacion() (nuevo)
         +int contarVertices() (nuevo)
-        +int contarAristas() (nuevo)
         +Vertice* getVertices() (nuevo)
         +const Docente* obtenerDocente(cedula) usa el arbol
         -Docente* buscarEnArbol(NodoArbol* nodo, cedula, int& comparaciones) (nuevo)
@@ -154,8 +159,6 @@ classDiagram
         -string nombres_
         -string apellidos_
         +getCedula() string
-        +setNombres(string) (nuevo)
-        +setApellidos(string) (nuevo)
     }
 
     class Curso {
@@ -166,7 +169,6 @@ classDiagram
         -ListaDoble~Horario~ horarios_
         +getBloque() string
         +setBloque(string) (nuevo)
-        +setMateria(string) (nuevo)
     }
 
     class Horario {
@@ -246,8 +248,8 @@ classDiagram
 
     class Graficos {
         <<namespace>>
-        +mostrarArbol(NodoArbol* raiz, string cedulaBuscada) (nuevo)
-        +mostrarGrafo(Vertice* vertices, string destino) (nuevo)
+        +mostrarArbol(NodoArbol* raiz, int cantidad, int altura, string cedulaBuscada) (nuevo)
+        +mostrarGrafo(Vertice* vertices, string origen, string destino, string ruta) (nuevo)
     }
 
     Menu *-- Sistema : contiene

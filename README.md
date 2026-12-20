@@ -6,7 +6,7 @@
 
 ![C++](https://img.shields.io/badge/C%2B%2B-17-00599C?style=for-the-badge&logo=cplusplus&logoColor=white)
 ![Consola](https://img.shields.io/badge/Interfaz-Consola%20%2B%20raylib-4D4D4D?style=for-the-badge&logo=windowsterminal&logoColor=white)
-![Pruebas](https://img.shields.io/badge/Pruebas-505%20%E2%9C%94-2EA44F?style=for-the-badge)
+![Pruebas](https://img.shields.io/badge/Pruebas-540%20%E2%9C%94-2EA44F?style=for-the-badge)
 ![Sin STL](https://img.shields.io/badge/Contenedores%20STL-ninguno-blueviolet?style=for-the-badge)
 ![ESPE](https://img.shields.io/badge/ESPE-Estructura%20de%20Datos-006633?style=for-the-badge)
 
@@ -30,7 +30,7 @@ Además, el sistema:
 
 - busca docentes en un **árbol binario de búsqueda balanceado (AVL)**,
 - consulta la asistencia de cada docente con una **tabla hash**,
-- calcula la **ruta más corta** desde el DCCO hasta el bloque de la próxima clase con **Dijkstra** sobre un **grafo** del campus,
+- calcula la **ruta más corta** desde el lugar donde está el docente hasta el bloque de la próxima clase con **Dijkstra** sobre un **grafo** del campus,
 - y dibuja el árbol y el grafo en una **ventana gráfica con raylib**.
 
 Toda la información se guarda en archivos de texto y en memoria se usa **solo memoria dinámica (`new`/`delete`) y punteros**, sin arreglos estáticos ni contenedores de la STL.
@@ -42,25 +42,26 @@ Toda la información se guarda en archivos de texto y en memoria se usa **solo m
 ### 👨‍🏫 Docente
 - **Registrar ingreso** con la cédula: el sistema ubica el NRC según el día y la hora actuales.
 - **Registrar salida** con tolerancia: desde 10 minutos antes hasta 10 minutos después del fin de la franja.
-- **Ruta a mi próxima clase**: `DCCO -> Bloque B -> Bloque D: 7 min`.
-- Estado automático: `PUNTUAL` (hasta 10 min después del inicio), `ATRASO`, `AUSENTE` o `SIN SALIDA`.
+- **Ruta a mi próxima clase**: pregunta dónde está el docente y calcula la ruta desde ahí, por ejemplo `DCCO -> Bloque B -> Bloque D: 7 min`.
+- Estado automático: `PUNTUAL` (hasta 10 min después del inicio), `ATRASO`, `AUSENTE` (la clase terminó sin ingreso; no cuenta fines de semana ni feriados) o `SIN SALIDA`.
 
 ### 🔎 Búsqueda y consultas
 - **Buscar docente por cédula** en el árbol AVL, mostrando las comparaciones realizadas y el camino recorrido.
-- **Consultar la asistencia de un docente** (también en un **rango de fechas**) con la tabla hash: todos sus registros y el resumen de clases, puntuales, atrasos, ausencias, sin salida y **% de puntualidad**.
+- **Consultar la asistencia de un docente** con la tabla hash: todos sus registros y el resumen de clases, puntuales, atrasos, ausencias, sin salida y **% de puntualidad**.
 - **Consultar si una fecha es feriado**.
 - **Ver el árbol** y **ver el grafo / ruta** en una ventana gráfica redimensionable.
 
 ### 🛠️ Administrador
-- **Gestión de docentes**: buscar, insertar, eliminar, imprimir y modificar.
-- **Gestión de NRC**: buscar, insertar (con su bloque del campus), eliminar, imprimir y modificar.
+- **Gestión de docentes**: buscar, insertar, eliminar e imprimir.
+- **Gestión de NRC**: buscar, insertar (con su bloque del campus), eliminar e imprimir.
 - **Asignar docente a un NRC** y **agregar horarios**, con **detección de cruces de horario**.
+- **Asignar feriado**: declara un día sin clases por decreto de la universidad y lo guarda en `feriados.txt`.
 - **Reporte de asistencia** del más antiguo al más reciente o al revés.
-- **Ver la tabla hash** (cédulas por índice y colisiones) y **rutas desde el DCCO a todos los bloques**.
+- **Ver la tabla hash** (cédulas por índice y colisiones).
 - **Cargar datos de ejemplo** y **formatear información**.
 
 ### 📅 Controles de fecha y hora
-- La fecha y hora vienen del sistema; la opción **Simular fecha y hora** permite probar cualquier momento y **todas las validaciones se aplican igual** a la hora simulada (están en `Sistema`, no en el menú).
+- La fecha y hora vienen del sistema; la opción **Simular fecha y hora** permite probar cualquier momento y **todas las validaciones se aplican igual** a la hora simulada (están en `Sistema`, no en el menú). Lo que se hace durante la simulación es **temporal**: al volver a la hora real se recuperan los datos.
 - Se rechazan **sábados, domingos y feriados**: `Error: es sabado, no hay clases`, `Error: es feriado (25/12 Navidad)`.
 - **Feriados de Ecuador** en `feriados.txt`, editables (fijos cada año o solo de un año, como Carnaval y Viernes Santo).
 - **Bandera `activo`** en cada registro: `true` al ingresar, `false` al salir. Si pasa el fin de la franja + 10 min sin salida, el registro se cierra como **SIN SALIDA**.
@@ -85,17 +86,16 @@ Toda la información se guarda en archivos de texto y en memoria se usa **solo m
   +-- ASISTENCIA --------------------------------------------------+
   |  [1]  Registrar ingreso                                        |
   |  [2]  Registrar salida                                         |
-  |  [3]  Ruta a mi proxima clase (Dijkstra desde el DCCO)         |
+  |  [3]  Ruta a mi proxima clase (Dijkstra)                       |
   +-- BUSQUEDA Y CONSULTAS ----------------------------------------+
   |  [4]  Buscar docente por cedula (arbol binario)                |
   |  [5]  Consultar asistencia de un docente (tabla hash)          |
-  |  [6]  Consultar asistencia en un rango de fechas               |
-  |  [7]  Consultar si una fecha es feriado                        |
-  |  [8]  Ver arbol grafico                                        |
-  |  [9]  Ver grafo / ruta grafica                                 |
+  |  [6]  Consultar si una fecha es feriado                        |
+  |  [7]  Ver arbol grafico                                        |
+  |  [8]  Ver grafo / ruta grafica                                 |
   +-- SISTEMA -----------------------------------------------------+
-  |  [10] Menu de administrador                                    |
-  |  [11] Simular fecha y hora (para pruebas)                      |
+  |  [9]  Menu de administrador                                    |
+  |  [10] Simular fecha y hora (para pruebas)                      |
   |  [0]  Salir                                                    |
   +================================================================+
 ```
@@ -169,7 +169,7 @@ Es **dueña** de los datos: guarda los docentes, cursos, horarios, registros de 
 | Insertar | **O(1)** |
 | Consultar / eliminar | **O(1 + α)** (α = registros por cubeta) |
 
-### 4. Grafo del campus — **rutas con Dijkstra** desde el DCCO
+### 4. Grafo del campus — **rutas con Dijkstra**
 
 - Lista enlazada de `Vertice` (nombre, coordenadas `x, y`, distancia, anterior, visitado) y, en cada vértice, su lista de `Arista` (destino, minutos). **Sin matrices.**
 - No dirigido: cada camino crea dos aristas; los pesos son minutos a pie.
@@ -242,6 +242,7 @@ datos_asistencia.txt
   C|nrc|materia|cedulaDocente|bloque  ('-' si no hay)        curso
   H|nrc|dia(1-5)|franja(1-7)                                 horario de un curso
   R|fecha|nrc|cedula|franja|ingreso|salida|estado|activo     asistencia (minutos, '-' si no hay; activo 1/0)
+  U|fecha|minutos                                            ultima revision de ausencias
 
 feriados.txt
   dd/mm|Nombre               se repite todos los anios        (25/12|Navidad)
@@ -294,7 +295,7 @@ g++ -std=c++17 main.cpp Menu.cpp Sistema.cpp Utilidades.cpp Graficos.cpp -o asis
 asistencia.exe
 ```
 
-> 💡 **Para probar rápido:** en el menú de administrador (**[10]**) usa **[8] Cargar datos de ejemplo**. Luego en el menú principal usa **[11] Simular fecha y hora** con un lunes laborable, por ejemplo `09/11/2026` a las `07:05`, y registra el ingreso con la cédula `1710034065`.
+> 💡 **Para probar rápido:** en el menú de administrador (**[9]**) usa **[8] Cargar datos de ejemplo**. Luego en el menú principal usa **[10] Simular fecha y hora** con un lunes laborable, por ejemplo `09/11/2026` a las `07:05`, y registra el ingreso con la cédula `1710034065`. Al terminar, vuelve a la hora real para recuperar tus datos.
 
 ## 🧪 Pruebas
 
@@ -302,7 +303,8 @@ El proyecto incluye un mini marco de pruebas propio (sin librerías externas) qu
 
 - rechazo de sábado, domingo y 25/12; salida a fin−11 (rechaza), fin−10 y fin+10 (acepta) y fin+11 (rechaza, queda SIN SALIDA); bandera `activo`;
 - árbol: insertar, buscar existente e inexistente, eliminar hoja / con un hijo / con dos hijos, propiedad AVL;
-- hash: consultar, rango de fechas, colisiones, eliminar;
+- hash: consultar, colisiones, eliminar;
+- ausencias automáticas, feriados asignados por la universidad y simulación sin tocar los datos reales;
 - Dijkstra: distancia y camino esperados en un grafo pequeño y en el campus;
 - **memoria**: un contador de `new`/`delete` comprueba que al destruir el `Sistema` no queda memoria sin liberar.
 
@@ -313,7 +315,7 @@ pruebas\pruebas.exe
 
 ```
 ==========================================
-  Verificaciones: 505   Correctas: 505   Fallidas: 0
+  Verificaciones: 540   Correctas: 540   Fallidas: 0
 ==========================================
 ```
 

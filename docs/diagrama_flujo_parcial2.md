@@ -69,17 +69,18 @@ flowchart TD
 `Sistema::registrarSalida(cedula, dia, minutos, fecha)`
 
 La salida NO busca la franja de la hora actual (fin + 10 ya cae en la franja
-siguiente): busca el registro **activo** del docente en esa fecha.
+siguiente): busca el registro **activo** del docente en esa fecha. Si ese dia se
+declaro feriado cuando el docente ya estaba en clase, su salida se acepta igual.
 
 ```mermaid
 flowchart TD
     A([Inicio]) --> R["cerrarRegistrosVencidos(fecha, minutos)"]
-    R --> B{validarDiaLaborable?}
-    B -- No --> X([Error: sabado / domingo / feriado])
-    B -- Si --> C{"Cedula valida y<br/>buscarEnArbol(cedula) != nullptr?"}
+    R --> D["registro = buscarRegistroActivo(cedula, fecha)"]
+    D --> B{"registro == nullptr y<br/>!validarDiaLaborable?"}
+    B -- Si --> X([Error: sabado / domingo / feriado])
+    B -- No --> C{"Cedula valida y<br/>buscarEnArbol(cedula) != nullptr?"}
     C -- No --> X2([Error: cedula invalida o docente inexistente])
-    C -- Si --> D["registro = buscarRegistroActivo(cedula, fecha)"]
-    D --> E{registro == nullptr?}
+    C -- Si --> E{registro == nullptr?}
     E -- Si --> X3([Error: no tiene un ingreso activo hoy<br/>o ya quedo SIN SALIDA por pasar fin + 10])
     E -- No --> F["fin = finFranja(registro.franja)<br/>desde = fin - 10<br/>hasta = fin + 10"]
     F --> G{"minutos < desde?"}
@@ -123,8 +124,7 @@ flowchart TD
 
 ## 5. Consultar asistencia en la tabla hash (CONSULTAS)
 
-`Sistema::consultarAsistencia(cedula, desde, hasta)`. Sin rango, `desde` y
-`hasta` van vacios y se aceptan todas las fechas.
+`Sistema::consultarAsistencia(cedula)`.
 
 ```mermaid
 flowchart TD
@@ -136,9 +136,7 @@ flowchart TD
     K --> Z([true si total > 0])
     E -- No --> F{"nodo.registro.cedula == cedula?<br/>(descarta colisiones)"}
     F -- No --> N["nodo = nodo.siguiente"] --> E
-    F -- Si --> G{"fecha dentro de<br/>[desde, hasta]?"}
-    G -- No --> N
-    G -- Si --> H["Agregar al resultado (new NodoHash)<br/>total++"]
+    F -- Si --> H["Agregar al resultado (new NodoHash)<br/>total++"]
     H --> I{Estado}
     I -- AUSENTE --> I1[ausencias++]
     I -- PUNTUAL --> I2[puntuales++]
@@ -150,7 +148,7 @@ flowchart TD
 
 ---
 
-## 6. Dijkstra desde el DCCO (sin arreglos ni priority_queue)
+## 6. Dijkstra desde el lugar de origen (sin arreglos ni priority_queue)
 
 `Sistema::dijkstra(origen)`. El camino se reconstruye con `caminoA(destino)`
 siguiendo los punteros `anterior`.
@@ -187,4 +185,42 @@ flowchart LR
     D --> E{v == nullptr?}
     E -- No --> F["texto = v.nombre + ' -> ' + texto"] --> D
     E -- Si --> G(["'DCCO -> Bloque B -> Bloque D: 7 min'"])
+```
+
+---
+
+## 7. Ausencias automaticas
+
+`Sistema::registrarAusencias(desde, minutosDesde, hasta, minutosHasta)`. Con la hora
+real la llama `revisarAusencias`, que empieza en la ultima revision guardada (linea `U`
+del archivo). Con la hora simulada la llama `Menu::simularFechaHora`.
+
+```mermaid
+flowchart TD
+    A([Inicio]) --> B["fecha = desde"]
+    B --> C{"fecha > hasta o<br/>ya son 366 dias?"}
+    C -- Si --> Z([Devuelve la cantidad registrada])
+    C -- No --> D{Fin de semana o feriado?}
+    D -- Si --> N["fecha = fechaSiguiente(fecha)"] --> C
+    D -- No --> E["Para cada franja que termino en el periodo<br/>y cada curso con docente y clase en ella"]
+    E --> F{"Ya existe registro<br/>(fecha, NRC, franja)?"}
+    F -- Si --> G
+    F -- No --> H["new RegistroAsistencia sin ingreso (AUSENTE)<br/>insertar en la lista y en el hash"] --> G{Quedan cursos o franjas?}
+    G -- Si --> E
+    G -- No --> N
+```
+
+---
+
+## 8. Simulacion de fecha y hora
+
+```mermaid
+flowchart TD
+    A([Elegir fecha y hora de prueba]) --> B["iniciarSimulacion()<br/>guarda los datos reales en el archivo"]
+    B --> C{Se pudo guardar?}
+    C -- No --> X([Error: no se inicia la simulacion])
+    C -- Si --> D["simulando = true<br/>los cambios quedan solo en memoria"]
+    D --> E([Volver a la hora real])
+    E --> F["terminarSimulacion()<br/>vacia la memoria y vuelve a leer los archivos"]
+    F --> G([Datos reales recuperados])
 ```
