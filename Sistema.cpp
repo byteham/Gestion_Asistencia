@@ -45,6 +45,13 @@ void escribirMinutos(std::ostream& salida, int minutos) {
    else salida << minutos;
 }
 
+// true si el registro es de ese docente o de ese NRC. Un texto vacio significa "no buscar por
+// ese dato"; si los dos estan vacios no coincide ninguno (asi nunca se borra todo por error).
+bool coincide(const RegistroAsistencia* registro, const std::string& cedula, const std::string& nrc) {
+   if (cedula.empty() && nrc.empty()) return false;
+   return (cedula.empty() || registro->getCedulaDocente() == cedula) && (nrc.empty() || registro->getNrc() == nrc);
+}
+
 }  // namespace
 
 ////////////////////////////////////////////////////////////////////////
@@ -56,8 +63,10 @@ void escribirMinutos(std::ostream& salida, int minutos) {
 // - rc
 // Return:     
 ////////////////////////////////////////////////////////////////////////
+// Guarda los nombres de los tres archivos y deja todas las estructuras vacias. Todavia no
+// lee nada: eso lo hacen cargar, cargarFeriados y cargarCampus.
 Sistema::Sistema(const std::string& r, const std::string& rf, const std::string& rc)
-   : ruta(r), rutaFeriados(rf), rutaCampus(rc), raizArbol(nullptr), tablaHash(nullptr), consulta(nullptr),
+   : ruta(r), rutaFeriados(rf), rutaCampus(rc), simulando(false), revisionMinutos(0), raizArbol(nullptr), tablaHash(nullptr), consulta(nullptr),
      consultaTotal(0), consultaPuntuales(0), consultaAtrasos(0), consultaAusencias(0), consultaSinSalida(0),
      vertices(nullptr) {
    // Cubetas de la tabla hash: un bloque dinamico de punteros, todos vacios al inicio.
@@ -182,7 +191,8 @@ RegistroAsistencia* Sistema::buscarRegistro(const std::string& fecha, const std:
 // Return:     const Curso*
 ////////////////////////////////////////////////////////////////////////
 // Curso (distinto de nrcExcluido) del mismo docente que ya tiene clase en ese dia y franja.
-// Sirve para detectar cruces de horario.
+// Sirve para detectar cruces de horario y, con nrcExcluido vacio, para saber que clase
+// tiene el docente en ese momento (rutaProximaClase).
 const Curso* Sistema::cursoEnConflicto(const std::string& cedula, int dia, int franja,
                                        const std::string& nrcExcluido) const {
    for (Nodo<Curso>* n = cursos.getCabeza(); n != nullptr; n = n->siguiente) {
@@ -240,34 +250,6 @@ bool Sistema::registrarDocente(const std::string& cedula, const std::string& nom
 }
 
 ////////////////////////////////////////////////////////////////////////
-// Name:       Sistema::modificarDocente(cedula, nombres, apellidos)
-// Purpose:    Implementation of Sistema::modificarDocente()
-// Parameters:
-// - cedula
-// - nombres
-// - apellidos
-// Return:     bool
-////////////////////////////////////////////////////////////////////////
-// Cambia los nombres y apellidos de un docente. La cedula no cambia porque es la clave
-// del arbol: el nodo sigue en el mismo lugar y apunta al mismo docente.
-bool Sistema::modificarDocente(const std::string& cedula, const std::string& nombres,
-                               const std::string& apellidos) {
-   std::string motivo = motivoCedulaInvalida(cedula);
-   if (!motivo.empty()) return fallo(motivo);
-   motivo = motivoTextoInvalido(nombres, "Nombres", MAX_NOMBRE, "Carlos");
-   if (!motivo.empty()) return fallo(motivo);
-   motivo = motivoTextoInvalido(apellidos, "Apellidos", MAX_NOMBRE, "Mendoza");
-   if (!motivo.empty()) return fallo(motivo);
-   int comparaciones = 0;
-   Docente* docente = buscarEnArbol(raizArbol, cedula, comparaciones);
-   if (docente == nullptr) return fallo("No existe un docente con la cedula " + cedula + ". Ingrese una cedula registrada.");
-
-   docente->setNombres(nombres);
-   docente->setApellidos(apellidos);
-   return exito("Docente modificado: " + docente->nombreCompleto() + " (cedula " + cedula + ").");
-}
-
-////////////////////////////////////////////////////////////////////////
 // Name:       Sistema::crearCurso(nrc, materia)
 // Purpose:    Implementation of Sistema::crearCurso()
 // Parameters:
@@ -304,28 +286,6 @@ bool Sistema::asignarBloque(const std::string& nrc, const std::string& bloque) {
       return fallo("El bloque \"" + bloque + "\" no existe en el mapa del campus (" + rutaCampus + ").");
    curso->setBloque(bloque);
    return exito(bloque.empty() ? "El NRC " + nrc + " quedo sin bloque." : "NRC " + nrc + " asignado al " + bloque + ".");
-}
-
-////////////////////////////////////////////////////////////////////////
-// Name:       Sistema::modificarCurso(nrc, materia, bloque)
-// Purpose:    Implementation of Sistema::modificarCurso()
-// Parameters:
-// - nrc
-// - materia
-// - bloque
-// Return:     bool
-////////////////////////////////////////////////////////////////////////
-// MODIFICAR: cambia la materia y el bloque de un curso. El NRC no cambia (es su clave).
-bool Sistema::modificarCurso(const std::string& nrc, const std::string& materia, const std::string& bloque) {
-   Curso* curso = buscarCurso(nrc);
-   if (curso == nullptr) return fallo("No existe un curso con el NRC " + nrc + ". Ingrese un NRC registrado.");
-   std::string motivo = motivoTextoInvalido(materia, "Materia", MAX_MATERIA, "Estructura de Datos");
-   if (!motivo.empty()) return fallo(motivo);
-   if (!bloque.empty() && ubicarVertice(bloque) == nullptr)
-      return fallo("El bloque \"" + bloque + "\" no existe en el mapa del campus (" + rutaCampus + ").");
-   curso->setMateria(materia);
-   curso->setBloque(bloque);
-   return exito("Curso modificado: NRC " + nrc + " - " + materia + (bloque.empty() ? ", sin bloque." : ", " + bloque + "."));
 }
 
 ////////////////////////////////////////////////////////////////////////
@@ -403,73 +363,38 @@ int Sistema::contarCursosDeDocente(const std::string& cedula) const {
 }
 
 ////////////////////////////////////////////////////////////////////////
-// Name:       Sistema::contarRegistrosDeDocente(cedula)
-// Purpose:    Implementation of Sistema::contarRegistrosDeDocente()
+// Name:       Sistema::contarRegistros(cedula, nrc)
+// Purpose:    Implementation of Sistema::contarRegistros()
 // Parameters:
 // - cedula
+// - nrc
 // Return:     int
 ////////////////////////////////////////////////////////////////////////
-// Cuantos registros de asistencia tiene el docente.
-int Sistema::contarRegistrosDeDocente(const std::string& cedula) const {
+// Cuenta los registros de un docente (cedula, "") o de un NRC ("", nrc), para avisar cuantos
+// se perderian al eliminarlo.
+int Sistema::contarRegistros(const std::string& cedula, const std::string& nrc) const {
    int cantidad = 0;
    for (Nodo<RegistroAsistencia>* n = registros.getCabeza(); n != nullptr; n = n->siguiente)
-      if (n->dato->getCedulaDocente() == cedula) ++cantidad;
+      if (coincide(n->dato, cedula, nrc)) ++cantidad;
    return cantidad;
 }
 
 ////////////////////////////////////////////////////////////////////////
-// Name:       Sistema::contarRegistrosDeCurso(nrc)
-// Purpose:    Implementation of Sistema::contarRegistrosDeCurso()
-// Parameters:
-// - nrc
-// Return:     int
-////////////////////////////////////////////////////////////////////////
-// Cuantos registros de asistencia tiene el curso.
-int Sistema::contarRegistrosDeCurso(const std::string& nrc) const {
-   int cantidad = 0;
-   for (Nodo<RegistroAsistencia>* n = registros.getCabeza(); n != nullptr; n = n->siguiente)
-      if (n->dato->getNrc() == nrc) ++cantidad;
-   return cantidad;
-}
-
-////////////////////////////////////////////////////////////////////////
-// Name:       Sistema::borrarRegistrosDeDocente(cedula)
-// Purpose:    Implementation of Sistema::borrarRegistrosDeDocente()
+// Name:       Sistema::borrarRegistros(cedula, nrc)
+// Purpose:    Implementation of Sistema::borrarRegistros()
 // Parameters:
 // - cedula
-// Return:     int
-////////////////////////////////////////////////////////////////////////
-// Elimina de la lista todos los registros de ese docente y devuelve cuantos borro.
-// Se guarda el "siguiente" ANTES de eliminar, porque al borrar el nodo ya no se puede usar.
-int Sistema::borrarRegistrosDeDocente(const std::string& cedula) {
-   int borrados = 0;
-   Nodo<RegistroAsistencia>* n = registros.getCabeza();
-   while (n != nullptr) {
-      Nodo<RegistroAsistencia>* siguiente = n->siguiente;
-      if (n->dato->getCedulaDocente() == cedula) {
-         eliminarDelHash(n->dato);        // primero del hash (solo apunta), luego de la lista (libera)
-         registros.eliminar(n);
-         ++borrados;
-      }
-      n = siguiente;
-   }
-   return borrados;
-}
-
-////////////////////////////////////////////////////////////////////////
-// Name:       Sistema::borrarRegistrosDeCurso(nrc)
-// Purpose:    Implementation of Sistema::borrarRegistrosDeCurso()
-// Parameters:
 // - nrc
 // Return:     int
 ////////////////////////////////////////////////////////////////////////
-// Elimina de la lista todos los registros de ese NRC y devuelve cuantos borro.
-int Sistema::borrarRegistrosDeCurso(const std::string& nrc) {
+// Borra los registros de un docente (cedula, "") o de un NRC ("", nrc). Guarda el nodo
+// siguiente antes de eliminar, porque el nodo actual deja de existir. Devuelve cuantos borro.
+int Sistema::borrarRegistros(const std::string& cedula, const std::string& nrc) {
    int borrados = 0;
    Nodo<RegistroAsistencia>* n = registros.getCabeza();
    while (n != nullptr) {
       Nodo<RegistroAsistencia>* siguiente = n->siguiente;
-      if (n->dato->getNrc() == nrc) {
+      if (coincide(n->dato, cedula, nrc)) {
          eliminarDelHash(n->dato);        // primero del hash (solo apunta), luego de la lista (libera)
          registros.eliminar(n);
          ++borrados;
@@ -503,7 +428,7 @@ bool Sistema::eliminarDocente(const std::string& cedula) {
          ++cursosSinDocente;
       }
    }
-   int registrosBorrados = borrarRegistrosDeDocente(cedula);
+   int registrosBorrados = borrarRegistros(cedula, "");
    // Primero se quita del arbol (que solo apunta) y despues de la lista (que libera al docente).
    raizArbol = eliminarDelArbol(raizArbol, cedula);
    docentes.eliminar(nodo);
@@ -530,7 +455,7 @@ bool Sistema::eliminarCurso(const std::string& nrc) {
       return fallo("No existe un curso con el NRC " + nrc + ". Ingrese un NRC registrado.");
 
    const std::string materia = nodo->dato->getMateria();        // se copia antes de borrar el nodo
-   int registrosBorrados = borrarRegistrosDeCurso(nrc);
+   int registrosBorrados = borrarRegistros("", nrc);
    cursos.eliminar(nodo);
 
    return exito("Curso NRC " + nrc + " (" + materia + ") eliminado. Registros de asistencia borrados: " +
@@ -643,12 +568,14 @@ bool Sistema::registrarIngreso(const std::string& cedula, int dia, int minutos, 
 // Registra la hora de salida. No usa la franja de la hora actual (fin + 10 ya cae en
 // la franja siguiente): busca el registro ACTIVO del docente en esa fecha. La salida
 // solo se acepta entre fin - 10 y fin + 10 (MINUTOS_TOLERANCIA).
+// Si ese dia se declaro feriado cuando el docente ya estaba en clase, su salida se acepta
+// igual: por eso primero se busca el registro activo y despues se valida el dia.
 bool Sistema::registrarSalida(const std::string& cedula, int dia, int minutos, const std::string& fecha) {
    cerrarRegistrosVencidos(fecha, minutos);
-   if (!validarDiaLaborable(fecha, dia)) return false;
+   RegistroAsistencia* registro = buscarRegistroActivo(cedula, fecha);
+   if (registro == nullptr && !validarDiaLaborable(fecha, dia)) return false;
    if (!validarDocente(cedula)) return false;
 
-   RegistroAsistencia* registro = buscarRegistroActivo(cedula, fecha);
    if (registro == nullptr) {
       // No hay clase activa: se explica por que, segun el ultimo registro del dia.
       const RegistroAsistencia* ultimo = buscarUltimoDelDia(cedula, fecha);
@@ -736,6 +663,68 @@ int Sistema::cerrarRegistrosVencidos(const std::string& fecha, int minutos) {
    return cerrados;
 }
 
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::registrarAusencias(desde, minutosDesde, hasta, minutosHasta)
+// Purpose:    Implementation of Sistema::registrarAusencias()
+// Parameters:
+// - desde
+// - minutosDesde
+// - hasta
+// - minutosHasta
+// Return:     int
+////////////////////////////////////////////////////////////////////////
+// Recorre dia por dia y franja por franja. Una clase cuenta como AUSENTE cuando ya termino
+// y no tiene registro; si ya tiene uno (ingreso o ausencia) no se duplica. El limite de
+// MAX_DIAS_AUSENCIAS evita crear miles de registros si se simula una fecha muy lejana.
+int Sistema::registrarAusencias(const std::string& desde, int minutosDesde, const std::string& hasta,
+                                int minutosHasta) {
+   const int primero = fechaAEntero(desde);
+   const int ultimo = fechaAEntero(hasta);
+   if (primero == 0 || ultimo == 0) return 0;          // alguna fecha no es valida
+   int cantidad = 0;
+   std::string fecha = desde;
+   for (int i = 0; i < MAX_DIAS_AUSENCIAS && fechaAEntero(fecha) <= ultimo; ++i, fecha = fechaSiguiente(fecha)) {
+      const int actual = fechaAEntero(fecha);
+      if (actual == 0) break;                          // paso del ultimo anio permitido
+      const int dia = diaDeLaSemana(fecha);
+      std::string nombre;
+      if (dia < 1 || dia > 5 || esFeriado(fecha, nombre)) continue;
+      for (int franja = 1; franja <= FRANJAS; ++franja) {
+         if (actual == primero && finFranja(franja) <= minutosDesde) continue;   // ya se habia revisado
+         if (actual == ultimo && finFranja(franja) > minutosHasta) break;        // todavia no termina
+         for (Nodo<Curso>* n = cursos.getCabeza(); n != nullptr; n = n->siguiente) {
+            const Curso* c = n->dato;
+            if (!c->tieneDocente() || !c->tieneHorario(dia, franja)) continue;
+            if (buscarRegistro(fecha, c->getNrc(), franja) != nullptr) continue;
+            insertarEnHash(registros.insertarFinal(
+               new RegistroAsistencia(fecha, c->getNrc(), c->getCedulaDocente(), franja, -1, -1)));
+            ++cantidad;
+         }
+      }
+   }
+   return cantidad;
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::revisarAusencias(fecha, minutos)
+// Purpose:    Implementation of Sistema::revisarAusencias()
+// Parameters:
+// - fecha
+// - minutos
+// Return:     int
+////////////////////////////////////////////////////////////////////////
+// Busca ausencias desde la ultima revision hasta ahora y mueve el punto de revision. Ese punto
+// se guarda en el archivo (linea U), asi se registran tambien las faltas de los dias en que el
+// programa estuvo cerrado. La primera vez no hay punto anterior: solo se guarda el inicio, para
+// no llenar de ausencias las fechas pasadas.
+int Sistema::revisarAusencias(const std::string& fecha, int minutos) {
+   int cantidad = 0;
+   if (!revisionFecha.empty()) cantidad = registrarAusencias(revisionFecha, revisionMinutos, fecha, minutos);
+   revisionFecha = fecha;
+   revisionMinutos = minutos;
+   return cantidad;
+}
+
 // ---------------------------------------------------------------- feriados
 
 ////////////////////////////////////////////////////////////////////////
@@ -760,6 +749,49 @@ bool Sistema::esFeriado(const std::string& fecha, std::string& nombre) const {
       }
    }
    return false;
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::agregarFeriado(fecha, motivo)
+// Purpose:    Implementation of Sistema::agregarFeriado()
+// Parameters:
+// - fecha
+// - motivo
+// Return:     bool
+////////////////////////////////////////////////////////////////////////
+// Se guarda con la fecha completa (solo vale ese anio) y con una aclaracion entre
+// parentesis, para distinguirlo de los feriados nacionales. Primero se escribe en el
+// archivo: si falla, la lista en memoria no cambia. Durante una simulacion no se escribe
+// en el archivo: el feriado es temporal.
+bool Sistema::agregarFeriado(const std::string& fecha, const std::string& motivo) {
+   std::string error = motivoFechaInvalida(fecha);
+   if (error.empty()) error = motivoTextoInvalido(motivo, "Motivo", MAX_NOMBRE, "Aniversario de la ESPE");
+   if (!error.empty()) return fallo(error);
+   const int diaSemana = diaDeLaSemana(fecha);
+   if (diaSemana == 0 || diaSemana == 6)
+      return fallo("El " + fecha + " es " + nombreDia(diaSemana) + ": ya no hay clases los fines de semana.");
+   std::string existente;
+   if (esFeriado(fecha, existente)) return fallo("El " + fecha + " ya es feriado: " + existente + ".");
+
+   const std::string linea = fecha + "|" + motivo + " (no hay clases por decreto de la universidad)";
+   if (!simulando) {
+      // Si alguien edito el archivo y no dejo un salto de linea al final, se agrega antes.
+      bool faltaSalto = false;
+      {
+         std::ifstream entrada(rutaFeriados.c_str(), std::ios::binary);
+         char ultimo = '\n';
+         if (entrada.is_open() && entrada.seekg(-1, std::ios::end) && entrada.get(ultimo)) faltaSalto = (ultimo != '\n');
+      }
+      std::ofstream salida(rutaFeriados.c_str(), std::ios::app);   // app: agrega al final, no borra lo anterior
+      if (!salida.is_open()) return fallo("No se pudo abrir el archivo " + rutaFeriados + ".");
+      salida << (faltaSalto ? "\n" : "") << linea << "\n";
+      salida.flush();
+      if (!salida.good()) return fallo("Error al escribir en " + rutaFeriados + ".");
+   }
+
+   feriados.insertarFinal(new std::string(linea));
+   return exito("Feriado asignado: " + nombreDia(diaSemana) + " " + fecha + " - " + motivo +
+                " (no hay clases por decreto de la universidad).");
 }
 
 ////////////////////////////////////////////////////////////////////////
@@ -893,7 +925,7 @@ bool Sistema::cargarRegistro(const std::string& fecha, const std::string& nrc, c
 bool Sistema::procesarLinea(const std::string& linea) {
    int separadores = static_cast<int>(std::count(linea.begin(), linea.end(), '|'));
    std::istringstream campos(linea);        // permite leer la linea por partes
-   std::string tipo;                        // primer campo: D, C, H o R
+   std::string tipo;                        // primer campo: D, C, H, R o U
    std::getline(campos, tipo, '|');
 
    // D|cedula|nombres|apellidos
@@ -969,6 +1001,19 @@ bool Sistema::procesarLinea(const std::string& linea) {
       return cargarRegistro(fecha, nrc, cedula, franja, ingreso, salida, activo);
    }
 
+   // U|fecha|minutos  (no existe en archivos viejos)
+   if (tipo == "U") {
+      if (separadores != 2) return fallo("formato de revision incorrecto");
+      std::string fecha, textoMinutos;
+      std::getline(campos, fecha, '|');
+      std::getline(campos, textoMinutos, '|');
+      int minutos = 0;
+      if (!validarFecha(fecha) || !leerMinutos(textoMinutos, minutos) || minutos < 0) return fallo("revision invalida");
+      revisionFecha = fecha;
+      revisionMinutos = minutos;
+      return true;
+   }
+
    return fallo("tipo de linea desconocido");
 }
 
@@ -1007,13 +1052,16 @@ int Sistema::cargar() {
 ////////////////////////////////////////////////////////////////////////
 // Escribe todos los datos en el archivo. Primero escribe en un archivo temporal y
 // luego reemplaza el original, para no dejar el archivo a medias si algo falla.
+// Durante una simulacion no escribe nada: los datos reales del archivo no se tocan.
 bool Sistema::guardar() {
+   if (simulando) return true;
    const std::string temporal = ruta + ".tmp";
    {
       std::ofstream salida(temporal.c_str());
       if (!salida.is_open()) return fallo("No se pudo crear el archivo " + temporal);
       salida << "# Sistema de asistencia docente - archivo generado por el programa\n";
       salida << "VERSION|3\n";
+      if (!revisionFecha.empty()) salida << "U|" << revisionFecha << '|' << revisionMinutos << '\n';
 
       // Docentes
       for (Nodo<Docente>* n = docentes.getCabeza(); n != nullptr; n = n->siguiente) {
@@ -1057,16 +1105,65 @@ bool Sistema::guardar() {
 // Purpose:    Implementation of Sistema::formatear()
 // Return:     bool
 ////////////////////////////////////////////////////////////////////////
-// Vacia la tabla hash, el arbol y las tres listas (libera la memoria) y borra el archivo de datos.
+// Vacia la memoria y borra el archivo de datos. Durante una simulacion solo vacia la
+// memoria: el archivo se conserva y los datos vuelven al terminar la simulacion.
 bool Sistema::formatear() {
+   vaciarMemoria();
+   if (simulando) return true;
+   return std::remove(ruta.c_str()) == 0;
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::vaciarMemoria()
+// Purpose:    Implementation of Sistema::vaciarMemoria()
+// Return:     void
+////////////////////////////////////////////////////////////////////////
+// Libera la consulta, el hash, el arbol y las tres listas. No toca archivos, feriados ni campus.
+void Sistema::vaciarMemoria() {
    liberarConsulta();                // consulta, hash y arbol primero: solo apuntan a los datos
    liberarHash();
    liberarArbol(raizArbol);
    raizArbol = nullptr;
-   docentes.vaciar();
+   docentes.vaciar();                // despues las listas, que son las duenias de los datos
    cursos.vaciar();
    registros.vaciar();
-   return std::remove(ruta.c_str()) == 0;
+   revisionFecha.clear();            // sin datos, la revision de ausencias empieza de nuevo
+   revisionMinutos = 0;
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::iniciarSimulacion()
+// Purpose:    Implementation of Sistema::iniciarSimulacion()
+// Return:     bool
+////////////////////////////////////////////////////////////////////////
+// Guarda los datos reales en el archivo y, desde ese momento, los cambios quedan solo en
+// memoria. Si no se pudo guardar no empieza, para no arriesgar los datos. Si ya habia una
+// simulacion, sigue con ella (asi se puede avanzar la hora sin perder lo simulado).
+bool Sistema::iniciarSimulacion() {
+   if (simulando) return true;
+   if (!guardar()) return false;
+   simulando = true;
+   return true;
+}
+
+////////////////////////////////////////////////////////////////////////
+// Name:       Sistema::terminarSimulacion()
+// Purpose:    Implementation of Sistema::terminarSimulacion()
+// Return:     bool
+////////////////////////////////////////////////////////////////////////
+// Descarta lo hecho durante la simulacion y vuelve a leer los datos reales y los feriados.
+// Si el archivo no se puede abrir, la simulacion continua y no se borra nada de la memoria.
+bool Sistema::terminarSimulacion() {
+   if (!simulando) return true;
+   {
+      std::ifstream entrada(ruta.c_str());       // solo para comprobar que se puede leer
+      if (!entrada.is_open()) return fallo("No se pudo abrir " + ruta + " para recuperar los datos reales.");
+   }
+   simulando = false;
+   vaciarMemoria();
+   cargar();
+   cargarFeriados();
+   return exito("Se usa la hora real del equipo. Se recuperaron los datos reales.");
 }
 
 // ---------------------------------------------------------------- arbol binario de busqueda (AVL)
@@ -1417,27 +1514,19 @@ void Sistema::liberarConsulta() {
 }
 
 ////////////////////////////////////////////////////////////////////////
-// Name:       Sistema::consultarAsistencia(cedula, desde, hasta)
+// Name:       Sistema::consultarAsistencia(cedula)
 // Purpose:    Implementation of Sistema::consultarAsistencia()
 // Parameters:
 // - cedula
-// - desde
-// - hasta
 // Return:     bool
 ////////////////////////////////////////////////////////////////////////
 // CONSULTA: calcula el indice con funcionHash y recorre SOLO esa cubeta. Descarta los
-// registros de otras cedulas (colisiones) y los que estan fuera del rango de fechas.
-// Arma una cadena nueva de NodoHash con el resultado (apuntan a los mismos registros) y
+// registros de otras cedulas (colisiones). Arma una cadena nueva de NodoHash con el resultado (apuntan a los mismos registros) y
 // cuenta puntuales, atrasos, ausencias y sin salida.
-bool Sistema::consultarAsistencia(const std::string& cedula, const std::string& desde, const std::string& hasta) {
+bool Sistema::consultarAsistencia(const std::string& cedula) {
    liberarConsulta();
    std::string motivo = motivoCedulaInvalida(cedula);
    if (!motivo.empty()) return fallo(motivo);
-   if (!desde.empty() && !validarFecha(desde)) return fallo("La fecha inicial no es valida: " + motivoFechaInvalida(desde));
-   if (!hasta.empty() && !validarFecha(hasta)) return fallo("La fecha final no es valida: " + motivoFechaInvalida(hasta));
-   const int inicio = desde.empty() ? 0 : fechaAEntero(desde);
-   const int fin = hasta.empty() ? 99999999 : fechaAEntero(hasta);
-   if (inicio > fin) return fallo("La fecha inicial (" + desde + ") es posterior a la final (" + hasta + ").");
    const Docente* docente = obtenerDocente(cedula);
    if (docente == nullptr) return fallo("No existe un docente con la cedula " + cedula + ".");
 
@@ -1446,8 +1535,6 @@ bool Sistema::consultarAsistencia(const std::string& cedula, const std::string& 
    for (NodoHash* n = tablaHash[funcionHash(cedula)]; n != nullptr; n = n->getSiguiente()) {
       RegistroAsistencia* r = n->getRegistro();
       if (r->getCedulaDocente() != cedula) continue;              // colision: otra cedula
-      const int dia = fechaAEntero(r->getFecha());
-      if (dia < inicio || dia > fin) continue;                    // fuera del rango
       consulta = new NodoHash(r, consulta);
       ++consultaTotal;
       if (!r->tieneIngreso()) ++consultaAusencias;
@@ -1455,9 +1542,7 @@ bool Sistema::consultarAsistencia(const std::string& cedula, const std::string& 
       else ++consultaAtrasos;
       if (r->esSinSalida()) ++consultaSinSalida;
    }
-   if (consultaTotal == 0)
-      return exito(docente->nombreCompleto() + " no tiene registros de asistencia" +
-                   (desde.empty() ? std::string(".") : " entre " + desde + " y " + hasta + "."));
+   if (consultaTotal == 0) return exito(docente->nombreCompleto() + " no tiene registros de asistencia.");
    return exito(docente->nombreCompleto() + ": " + std::to_string(consultaTotal) + " registro(s) encontrado(s).");
 }
 
@@ -1658,24 +1743,11 @@ int Sistema::contarVertices() const {
 }
 
 ////////////////////////////////////////////////////////////////////////
-// Name:       Sistema::contarAristas()
-// Purpose:    Implementation of Sistema::contarAristas()
-// Return:     int
-////////////////////////////////////////////////////////////////////////
-// Cantidad de caminos. Cada camino son dos aristas (una en cada sentido): se divide para 2.
-int Sistema::contarAristas() const {
-   int cantidad = 0;
-   for (const Vertice* v = vertices; v != nullptr; v = v->getSiguiente())
-      for (const Arista* e = v->getAristas(); e != nullptr; e = e->getSiguiente()) ++cantidad;
-   return cantidad / 2;
-}
-
-////////////////////////////////////////////////////////////////////////
 // Name:       Sistema::crearCampusPorDefecto()
 // Purpose:    Implementation of Sistema::crearCampusPorDefecto()
 // Return:     bool
 ////////////////////////////////////////////////////////////////////////
-// Crea campus.txt con un mapa de ejemplo de 10 lugares (luego se ajusta con datos reales).
+// Crea campus.txt con un mapa de ejemplo de 9 lugares (luego se ajusta con datos reales).
 bool Sistema::crearCampusPorDefecto() {
    std::ofstream salida(rutaCampus.c_str());
    if (!salida.is_open()) return fallo("No se pudo crear el archivo " + rutaCampus);
@@ -1685,10 +1757,9 @@ bool Sistema::crearCampusPorDefecto() {
              "N|Bloque B|0.70|0.35\n"
              "N|Bloque C|0.30|0.30\n"
              "N|Bloque D|0.88|0.15\n"
-             "N|Bloque E|0.55|0.12\n"
+             "N|Bloque G|0.80|0.88\n"
              "N|Bloque H|0.88|0.62\n"
              "N|Biblioteca|0.55|0.85\n"
-             "N|Laboratorios|0.10|0.45\n"
              "N|Entrada principal|0.12|0.88\n"
              "A|DCCO|Bloque A|3\n"
              "A|DCCO|Bloque B|4\n"
@@ -1696,16 +1767,12 @@ bool Sistema::crearCampusPorDefecto() {
              "A|DCCO|Biblioteca|3\n"
              "A|DCCO|Bloque H|5\n"
              "A|Bloque B|Bloque D|3\n"
-             "A|Bloque B|Bloque E|3\n"
-             "A|Bloque C|Bloque E|4\n"
-             "A|Bloque C|Laboratorios|3\n"
-             "A|Bloque A|Laboratorios|4\n"
              "A|Bloque H|Bloque D|6\n"
              "A|Biblioteca|Bloque H|5\n"
-             "A|Bloque E|Bloque D|4\n"
+             "A|Biblioteca|Bloque G|3\n"
+             "A|Bloque G|Bloque H|3\n"
              "A|Entrada principal|Bloque A|4\n"
-             "A|Entrada principal|Biblioteca|6\n"
-             "A|Entrada principal|Laboratorios|5\n";
+             "A|Entrada principal|Biblioteca|6\n";
    return salida.good();
 }
 
@@ -1840,53 +1907,57 @@ std::string Sistema::caminoA(const std::string& destino) const {
 }
 
 ////////////////////////////////////////////////////////////////////////
-// Name:       Sistema::rutaProximaClase(cedula, dia, minutos, bloque)
+// Name:       Sistema::rutaProximaClase(cedula, dia, minutos, bloque, origen, fecha)
 // Purpose:    Implementation of Sistema::rutaProximaClase()
 // Parameters:
 // - cedula
 // - dia
 // - minutos
 // - bloque
+// - origen
+// - fecha
 // Return:     bool
 ////////////////////////////////////////////////////////////////////////
-// Busca la proxima clase del docente: entre todos los horarios de sus cursos, la que
-// empieza antes contando desde este dia y hora (las de hoy que ya empezaron no cuentan;
-// si no hay mas esta semana, se toma la de la semana siguiente). Luego calcula con
-// Dijkstra la ruta desde el DCCO hasta el bloque de ese curso.
-bool Sistema::rutaProximaClase(const std::string& cedula, int dia, int minutos, std::string& bloque) {
+// Busca la proxima clase del docente avanzando dia por dia desde hoy (las de hoy que ya
+// empezaron no cuentan) y, dentro de cada dia, franja por franja: la primera que encuentra es
+// la mas cercana. Si se recibe la fecha, se saltan los feriados y el mensaje dice la fecha de
+// la clase. Luego calcula con Dijkstra la ruta desde "origen" (donde esta el docente) hasta el
+// bloque de ese curso, que se devuelve por referencia ("" si no hay ruta).
+bool Sistema::rutaProximaClase(const std::string& cedula, int dia, int minutos, std::string& bloque,
+                               const std::string& origen, const std::string& fecha) {
    bloque.clear();
    if (!validarDocente(cedula)) return false;
 
+   // Avanza dia por dia desde hoy hasta encontrar la primera clase. Si se conoce la fecha,
+   // los feriados se saltan (ese dia no hay clases).
    const Curso* proximo = nullptr;
-   int proximoDia = 0, proximaFranja = 0, menorEspera = 0;
-   for (Nodo<Curso>* n = cursos.getCabeza(); n != nullptr; n = n->siguiente) {
-      const Curso* c = n->dato;
-      if (c->getCedulaDocente() != cedula) continue;
-      for (Nodo<Horario>* hn = c->getHorarios().getCabeza(); hn != nullptr; hn = hn->siguiente) {
-         // Minutos que faltan para esa clase (dias de diferencia * 1440 + diferencia de hora).
-         int dias = (hn->dato->getDia() - dia + 7) % 7;
-         if (dias == 0 && inicioFranja(hn->dato->getFranja()) < minutos) dias = 7;   // hoy ya empezo
-         const int espera = dias * 1440 + inicioFranja(hn->dato->getFranja()) - minutos;
-         if (proximo == nullptr || espera < menorEspera) {
-            proximo = c;
-            menorEspera = espera;
-            proximoDia = hn->dato->getDia();
-            proximaFranja = hn->dato->getFranja();
-         }
+   int proximoDia = 0, proximaFranja = 0;
+   std::string fechaClase = fecha;
+   for (int i = 0; i < MAX_DIAS_AUSENCIAS && proximo == nullptr; ++i) {
+      if (i > 0 && !fecha.empty()) fechaClase = fechaSiguiente(fechaClase);
+      std::string feriado;
+      if (!fecha.empty() && esFeriado(fechaClase, feriado)) continue;
+      proximoDia = (dia + i) % 7;
+      for (int franja = 1; franja <= FRANJAS && proximo == nullptr; ++franja) {
+         if (i == 0 && inicioFranja(franja) < minutos) continue;       // hoy ya empezo
+         proximo = cursoEnConflicto(cedula, proximoDia, franja, "");   // curso del docente en ese dia y franja
+         proximaFranja = franja;
       }
    }
    if (proximo == nullptr) return fallo("No tiene clases asignadas.");
 
    const std::string clase = "Proxima clase: NRC " + proximo->getNrc() + " (" + proximo->getMateria() + ") el " +
-                             nombreDia(proximoDia) + " " + textoFranja(proximaFranja);
+                             nombreDia(proximoDia) + " " + (fecha.empty() ? "" : fechaClase + " ") +
+                             textoFranja(proximaFranja);
    if (!proximo->tieneBloque())
       return fallo(clase + ". El NRC no tiene un bloque asignado: pida al administrador que lo asigne.");
    if (ubicarVertice(proximo->getBloque()) == nullptr)
       return fallo(clase + ". El bloque " + proximo->getBloque() + " no esta en el mapa del campus.");
-   if (!dijkstra(VERTICE_ORIGEN)) return false;
+   if (!dijkstra(origen)) return false;
    const std::string camino = caminoA(proximo->getBloque());
-   if (camino.empty()) return fallo(clase + ". No hay un camino desde el DCCO hasta " + proximo->getBloque() + ".");
+   if (camino.empty()) return fallo(clase + ". No hay un camino desde " + origen + " hasta " + proximo->getBloque() + ".");
 
    bloque = proximo->getBloque();
+   if (bloque == origen) return exito(clase + " en el " + bloque + ".\n  Ya se encuentra en ese lugar.");
    return exito(clase + " en el " + bloque + ".\n  Ruta: " + camino);
 }

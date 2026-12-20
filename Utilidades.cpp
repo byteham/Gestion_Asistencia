@@ -373,6 +373,29 @@ int fechaAEntero(const std::string& fecha) {
 // ------------------------------------------------------------------ colores
 
 ////////////////////////////////////////////////////////////////////////
+// Name:       Utilidades::fechaSiguiente(fecha)
+// Purpose:    Implementation of Utilidades::fechaSiguiente()
+// Parameters:
+// - fecha
+// Return:     std::string
+////////////////////////////////////////////////////////////////////////
+// Suma un dia a la fecha. Si se pasa del ultimo dia del mes, sigue con el dia 1 del mes
+// siguiente, y despues de diciembre con enero del anio siguiente.
+std::string fechaSiguiente(const std::string& fecha) {
+   int dia = std::stoi(fecha.substr(0, 2)) + 1;
+   int mes = std::stoi(fecha.substr(3, 2));
+   int anio = std::stoi(fecha.substr(6, 4));
+   if (dia > diasDelMes(mes, anio)) {
+      dia = 1;
+      if (++mes > 12) {
+         mes = 1;
+         ++anio;
+      }
+   }
+   return dosDigitos(dia) + "/" + dosDigitos(mes) + "/" + std::to_string(anio);
+}
+
+////////////////////////////////////////////////////////////////////////
 // Name:       Utilidades::activarColores()
 // Purpose:    Implementation of Utilidades::activarColores()
 // Return:     bool

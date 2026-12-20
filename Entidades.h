@@ -26,9 +26,8 @@ public:
    const std::string& getNombres() const { return nombres_; }
    const std::string& getApellidos() const { return apellidos_; }
    std::string nombreCompleto() const { return nombres_ + " " + apellidos_; }   // "Carlos Mendoza"
-   // La cedula no tiene setter: es la clave del arbol, cambiarla lo desordenaria.
-   void setNombres(const std::string& nombres) { nombres_ = nombres; }
-   void setApellidos(const std::string& apellidos) { apellidos_ = apellidos; }
+   // No tiene setters: la cedula es la clave del arbol (cambiarla lo desordenaria) y el
+   // menu no permite modificar docentes.
 
 private:
    std::string cedula_;
@@ -95,7 +94,6 @@ public:
    const std::string& getCedulaDocente() const { return cedulaDocente_; }
    const std::string& getBloque() const { return bloque_; }
    bool tieneBloque() const { return !bloque_.empty(); }
-   void setMateria(const std::string& materia) { materia_ = materia; }
    void setBloque(const std::string& bloque) { bloque_ = bloque; }
    bool tieneDocente() const { return !cedulaDocente_.empty(); }   // vacio = sin docente
    void asignarDocente(const std::string& cedula) { cedulaDocente_ = cedula; }
@@ -182,7 +180,6 @@ public:
 
    RegistroAsistencia* getRegistro() const { return registro_; }
    NodoHash* getSiguiente() const { return siguiente_; }
-   void setRegistro(RegistroAsistencia* registro) { registro_ = registro; }
    void setSiguiente(NodoHash* siguiente) { siguiente_ = siguiente; }
 
 private:
@@ -240,8 +237,6 @@ public:
    Vertice* getDestino() const { return destino_; }
    int getMinutos() const { return minutos_; }
    Arista* getSiguiente() const { return siguiente_; }
-   void setDestino(Vertice* destino) { destino_ = destino; }
-   void setMinutos(int minutos) { minutos_ = minutos; }
    void setSiguiente(Arista* siguiente) { siguiente_ = siguiente; }
 
 private:

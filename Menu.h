@@ -19,10 +19,10 @@ class Menu
 {
 public:
    explicit Menu(const std::string& rutaArchivo = "datos_asistencia.txt");
-   void ejecutar();
+   void ejecutar();                                 // carga los datos y repite el menu principal hasta Salir
 
 private:
-   Sistema sistema;
+   Sistema sistema;                                 // logica y datos del programa
    bool horaSimulada;       // true si se esta usando una fecha/hora de prueba
    std::string fecha;       // fecha "dd/mm/aaaa" vigente (real o simulada)
    int minutos;             // hora vigente en minutos desde la medianoche
@@ -42,56 +42,56 @@ private:
    void mostrarAviso(const std::string& texto) const;            // [AVISO] en amarillo
    std::string estadoDelDia(const char*& color) const;           // "Dia laborable", "Feriado: Navidad"...
 
-   void actualizarReloj();                 // si no hay simulacion, lee la hora real
-   void mostrarResultado(bool exito);      // muestra el mensaje y, si salio bien, guarda en el archivo
-   void cargarDatos();
-   void guardarCambios();
-   const Curso* pedirCurso(std::string& nrc);
-   void mostrarFila(const RegistroAsistencia* registro) const;
-   void contarResultado(bool exito, int& correctos, int& omitidos);
-   std::string nrcsDeDocente(const std::string& cedula) const;     // "14872 16210 " o ""
-   std::string horariosTexto(const Curso* curso) const;            // "Lunes 07:00-09:00, ..."
-   void mostrarDocente(const Docente* docente) const;
-   void mostrarCurso(const Curso* curso) const;
+   void actualizarReloj();                                               // hora real (si no se simula), ausencias y SIN SALIDA
+   void mostrarResultado(bool exito);                                    // muestra el mensaje y, si salio bien, guarda en el archivo
+   void cargarDatos();                                                   // lee datos, feriados y campus al iniciar; solo muestra avisos
+   void guardarCambios();                                                // guarda en el archivo (en simulacion solo avisa)
+   const Curso* pedirCurso(const char* mensaje, std::string& nrc);       // nullptr si no existe
+   const Docente* pedirDocente(const char* mensaje, std::string& cedula); // nullptr si no existe
+   void mostrarFila(const RegistroAsistencia* registro) const;           // una fila del reporte
+   void contarResultado(bool exito, int& correctos, int& omitidos);      // para cargarDatosEjemplo
+   std::string nrcsDeDocente(const std::string& cedula) const;           // "14872 16210 " o ""
+   std::string horariosTexto(const Curso* curso) const;                  // "Lunes 07:00-09:00, ..."
+   void mostrarDocente(const Docente* docente) const;                    // todos los datos de un docente
+   void mostrarCurso(const Curso* curso) const;                          // todos los datos de un NRC
 
    // Menu principal
-   void registrarMarca(bool esIngreso);
-   void simularFechaHora();
-   void buscarDocenteArbol();                                        // BUSCAR en el arbol AVL
-   void imprimirArbol(const NodoArbol* nodo, int nivel, const std::string& camino) const;
-   void consultarAsistencia(bool conRango);                         // CONSULTA en la tabla hash
-   void mostrarConsulta() const;                                    // tabla y resumen del resultado
-   void rutaProximaClase();                                         // Dijkstra desde el DCCO
-   void verArbolGrafico();                                          // ventana de raylib
-   void verGrafoGrafico();                                          // ventana de raylib
-   void consultarFeriado();                                         // dia laborable, fin de semana o feriado
+   void registrarMarca(bool esIngreso);                                  // true = ingreso, false = salida
+   void simularFechaHora();                                              // hora de prueba: los cambios son temporales
+   void buscarDocenteArbol();                                            // BUSCAR en el arbol AVL
+   void consultarAsistencia();                                           // CONSULTA en la tabla hash
+   void mostrarConsulta() const;                                         // tabla y resumen del resultado
+   void rutaProximaClase();                                              // Dijkstra desde donde esta el docente
+   void verArbolGrafico();                                               // ventana de raylib
+   void verGrafoGrafico();                                               // ventana de raylib
+   void consultarFeriado();                                              // dia laborable, fin de semana o feriado
 
    // Menu de administrador
-   void menuAdministrador();
-   void asignarDocente();
-   void agregarHorario();
-   void reporteAsistencia() const;
-   void formatearInformacion();
-   void cargarDatosEjemplo();
-   void verTablaHash() const;
-   void rutasDesdeDcco();
+   void menuAdministrador();                                             // submenu con las opciones de abajo
+   void asignarDocente();                                                // asigna (o reemplaza) el docente de un NRC
+   void agregarHorario();                                                // agrega dia y franja a un NRC
+   void asignarFeriado();                                                // dia sin clases por decreto de la universidad
+   void reporteAsistencia() const;                                       // todos los registros, en el orden elegido
+   void formatearInformacion();                                          // borra todo (pide escribir "delete")
+   void cargarDatosEjemplo();                                            // docentes, cursos y horarios de prueba
+   void verTablaHash() const;                                            // cubetas, cedulas y colisiones
 
    // Gestion de docentes: buscar, insertar, eliminar, imprimir
-   void menuDocentes();
-   void buscarDocente();
-   void registrarDocente();          // insertar
-   void eliminarDocente();
-   void modificarDocente();
-   void listarDocentes() const;      // imprimir
+   void menuDocentes();                                                  // submenu de docentes
+   void buscarDocente();                                                 // busca por cedula en el arbol
+   void registrarDocente();                                              // insertar
+   void eliminarDocente();                                               // muestra las consecuencias y pide confirmacion
+   void listarDocentes() const;                                          // imprimir
 
    // Gestion de NRC: buscar, insertar, eliminar, imprimir
-   void menuCursos();
-   void buscarCurso();
-   void crearCurso();                // insertar
-   void eliminarCurso();
-   void listarCursos() const;        // imprimir
-   void modificarCurso();
-   std::string pedirLugar(const char* titulo, const char* ninguno);   // lugar del campus ("" = ninguno)
+   void menuCursos();                                                    // submenu de NRC
+   void buscarCurso();                                                   // busca por NRC
+   void crearCurso();                                                    // insertar
+   void eliminarCurso();                                                 // muestra las consecuencias y pide confirmacion
+   void listarCursos() const;                                            // imprimir
+   std::string pedirBloque();                                            // bloque donde se dicta un NRC (A, B, C, D, G o H)
+   std::string pedirLugar(const char* titulo, const char* ninguno);      // "" = ninguno; con nullptr es obligatorio
+   std::string pedirOrigen();                                            // lugar donde esta el docente (punto de partida de Dijkstra)
 };
 
 #endif

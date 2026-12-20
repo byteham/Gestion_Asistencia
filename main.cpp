@@ -13,6 +13,7 @@
 // Purpose:    Implementation of main()
 // Return:     int
 ////////////////////////////////////////////////////////////////////////
+// Punto de entrada: crea el menu y lo ejecuta. Devuelve 0 si termina bien o 1 si hubo un error.
 int main() {
    // Todo el programa corre dentro de un try/catch: si ocurre un error
    // inesperado se muestra un mensaje en lugar de cerrarse de golpe.

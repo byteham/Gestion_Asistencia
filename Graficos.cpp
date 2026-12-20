@@ -27,6 +27,7 @@ const Color TEXTO_SUAVE = {110, 115, 120, 255};
 const int MARGEN = 50;          // izquierda y derecha
 const int ARRIBA = 105;         // espacio para el titulo y la informacion
 const int ABAJO = 70;           // espacio para la leyenda y la ayuda
+const int ALTO_NOMBRES = 50;    // espacio debajo del ultimo nivel para los nombres y apellidos
 
 // Abre una ventana redimensionable con un tamanio inicial y un minimo.
 void abrirVentana(const char* titulo) {
@@ -78,20 +79,6 @@ float elementoLeyenda(float x, float y, Color color, const char* texto) {
 
 // ------------------------------------------------------------------ arbol
 
-// Cantidad de nodos del arbol (recursivo).
-int contarNodos(const NodoArbol* nodo) {
-   if (nodo == nullptr) return 0;
-   return 1 + contarNodos(nodo->getIzquierdo()) + contarNodos(nodo->getDerecho());
-}
-
-// Altura del arbol (recursivo): 0 si esta vacio, 1 si es una hoja.
-int alturaNodo(const NodoArbol* nodo) {
-   if (nodo == nullptr) return 0;
-   const int izquierda = alturaNodo(nodo->getIzquierdo());
-   const int derecha = alturaNodo(nodo->getDerecho());
-   return 1 + (izquierda > derecha ? izquierda : derecha);
-}
-
 // true si "nodo" esta en el camino que recorre la busqueda de "cedula" desde la raiz.
 bool enCamino(const NodoArbol* raiz, const NodoArbol* nodo, const std::string& cedula) {
    if (cedula.empty()) return false;
@@ -137,7 +124,7 @@ Vector2 dibujarLineas(const NodoArbol* nodo, int nivel, int& indice, const NodoA
    return propio;
 }
 
-// Segunda pasada: circulo con la cedula adentro y el apellido debajo.
+// Segunda pasada: circulo con la cedula adentro; debajo, los nombres y los apellidos.
 void dibujarNodos(const NodoArbol* nodo, int nivel, int& indice, const NodoArbol* raiz, const std::string& cedula) {
    if (nodo == nullptr) return;
    dibujarNodos(nodo->getIzquierdo(), nivel + 1, indice, raiz, cedula);
@@ -157,9 +144,12 @@ void dibujarNodos(const NodoArbol* nodo, int nivel, int& indice, const NodoArbol
    DrawEllipse(static_cast<int>(centro.x), static_cast<int>(centro.y), radioX + 3, radio + 3, RAYWHITE);
    DrawEllipse(static_cast<int>(centro.x), static_cast<int>(centro.y), radioX, radio, color);
    textoCentrado(clave, centro.x, centro.y - tamCedula / 2.0f, tamCedula, RAYWHITE);
-   const std::string& apellido = nodo->getDocente()->getApellidos();
-   const int tamApellido = tamanioQueCabe(apellido, pasoX - 4, 16, 7);
-   textoCentrado(apellido, centro.x, centro.y + radio + 4, tamApellido, TEXTO);
+   // Las dos lineas usan la misma letra: la mas grande con la que ambas caben en la columna.
+   const std::string& nombres = nodo->getDocente()->getNombres();
+   const std::string& apellidos = nodo->getDocente()->getApellidos();
+   const int tamNombre = tamanioQueCabe(apellidos, pasoX - 4, tamanioQueCabe(nombres, pasoX - 4, 16, 7), 7);
+   textoCentrado(nombres, centro.x, centro.y + radio + 4, tamNombre, TEXTO);
+   textoCentrado(apellidos, centro.x, centro.y + radio + 6 + tamNombre, tamNombre, TEXTO);
 
    dibujarNodos(nodo->getDerecho(), nivel + 1, indice, raiz, cedula);
 }
@@ -187,33 +177,25 @@ Vector2 posicionVertice(const Vertice* v) {
    return Vector2{MARGEN + static_cast<float>(v->getX()) * ancho, ARRIBA + 15 + static_cast<float>(v->getY()) * alto};
 }
 
-// Texto de la ruta: "DCCO -> Bloque B -> Bloque D: 7 min".
-std::string textoRuta(const Vertice* destino) {
-   std::string camino = destino->getNombre();
-   for (const Vertice* a = destino->getAnterior(); a != nullptr; a = a->getAnterior())
-      camino = a->getNombre() + " -> " + camino;
-   return camino + ": " + std::to_string(destino->getDistancia()) + " min";
-}
-
 }  // namespace
 
 namespace Graficos {
 
 ////////////////////////////////////////////////////////////////////////
-// Name:       Graficos::mostrarArbol(raiz, cedulaBuscada)
+// Name:       Graficos::mostrarArbol(raiz, cantidad, altura, cedulaBuscada)
 // Purpose:    Implementation of Graficos::mostrarArbol()
 // Parameters:
 // - raiz
+// - cantidad
+// - altura
 // - cedulaBuscada
 // Return:     void
 ////////////////////////////////////////////////////////////////////////
 // Abre la ventana y dibuja el arbol hasta que se presione ESC o se cierre la ventana.
 // Cada cuadro recalcula el tamanio de columnas, niveles y circulos con el tamanio
 // actual de la ventana, por eso al redimensionarla el arbol se reacomoda.
-void mostrarArbol(const NodoArbol* raiz, const std::string& cedulaBuscada) {
+void mostrarArbol(const NodoArbol* raiz, int cantidad, int altura, const std::string& cedulaBuscada) {
    abrirVentana("Arbol binario de busqueda (AVL) de docentes");
-   const int cantidad = contarNodos(raiz);
-   const int altura = alturaNodo(raiz);
 
    // Resultado de la busqueda (se calcula una vez): comparaciones y si se encontro.
    int comparaciones = 0;
@@ -245,7 +227,7 @@ void mostrarArbol(const NodoArbol* raiz, const std::string& cedulaBuscada) {
       } else {
          // Una columna por nodo (orden inorden) y una fila por nivel.
          pasoX = (ancho - 2 * MARGEN) / cantidad;
-         const float altoUtil = alto - ARRIBA - ABAJO - 30;
+         const float altoUtil = alto - ARRIBA - ABAJO - ALTO_NOMBRES;   // asi los nombres no tocan la leyenda
          pasoY = (altura > 1) ? altoUtil / (altura - 1) : 0;
          radio = pasoX * 0.42f;
          if (altura > 1 && radio > pasoY * 0.32f) radio = pasoY * 0.32f;
@@ -276,24 +258,27 @@ void mostrarArbol(const NodoArbol* raiz, const std::string& cedulaBuscada) {
 }
 
 ////////////////////////////////////////////////////////////////////////
-// Name:       Graficos::mostrarGrafo(vertices, destino)
+// Name:       Graficos::mostrarGrafo(vertices, origen, destino, ruta)
 // Purpose:    Implementation of Graficos::mostrarGrafo()
 // Parameters:
 // - vertices
+// - origen
 // - destino
+// - ruta
 // Return:     void
 ////////////////////////////////////////////////////////////////////////
 // Abre la ventana y dibuja el campus hasta que se presione ESC o se cierre la ventana.
 // Las posiciones salen de las coordenadas relativas (0 a 1) de cada vertice, asi que
 // al redimensionar la ventana el mapa se estira con ella.
-void mostrarGrafo(const Vertice* vertices, const std::string& destino) {
-   abrirVentana("Grafo del campus - rutas desde el DCCO");
+void mostrarGrafo(const Vertice* vertices, const std::string& origen, const std::string& destino,
+                  const std::string& ruta) {
+   abrirVentana("Grafo del campus - rutas con Dijkstra");
    const Vertice* llegada = destino.empty() ? nullptr : verticePorNombre(vertices, destino);
    const bool hayRuta = llegada != nullptr && llegada->getDistancia() < Utilidades::INFINITO;
 
-   std::string informacion = "Pesos en minutos a pie. Distancias calculadas con Dijkstra desde el DCCO";
+   std::string informacion = "Pesos en minutos a pie. Distancias calculadas con Dijkstra desde " + origen;
    if (!destino.empty())
-      informacion = hayRuta ? "Ruta: " + textoRuta(llegada) : "No hay camino desde el DCCO hasta " + destino;
+      informacion = hayRuta ? "Ruta: " + ruta : "No hay camino desde " + origen + " hasta " + destino;
 
    while (!WindowShouldClose()) {
       const float ancho = static_cast<float>(GetScreenWidth());
@@ -334,13 +319,13 @@ void mostrarGrafo(const Vertice* vertices, const std::string& destino) {
          }
       }
 
-      // Vertices: circulo, nombre debajo y distancia desde el DCCO encima.
+      // Vertices: circulo, nombre debajo y distancia desde el origen encima.
       for (const Vertice* v = vertices; v != nullptr; v = v->getSiguiente()) {
          const Vector2 centro = posicionVertice(v);
          Color color = NODO;
          if (hayRuta && enRuta(llegada, v)) color = CAMINO;
          if (v == llegada) color = hayRuta ? ENCONTRADO : ERROR_COLOR;
-         if (v->getNombre() == Utilidades::VERTICE_ORIGEN) color = AZUL_TITULO;
+         if (v->getNombre() == origen) color = AZUL_TITULO;
          DrawCircleV(centro, r + 3, RAYWHITE);
          DrawCircleV(centro, r, color);
          textoCentrado(v->getNombre(), centro.x, centro.y + r + 4, letraNombre, TEXTO);
@@ -354,8 +339,8 @@ void mostrarGrafo(const Vertice* vertices, const std::string& destino) {
       // Leyenda
       float x = MARGEN;
       const float y = alto - 52;
-      x = elementoLeyenda(x, y, AZUL_TITULO, "DCCO (origen)");
-      x = elementoLeyenda(x, y, NODO, "Lugar (minutos desde el DCCO)");
+      x = elementoLeyenda(x, y, AZUL_TITULO, (origen + " (origen)").c_str());
+      x = elementoLeyenda(x, y, NODO, "Lugar (minutos desde el origen)");
       if (!destino.empty()) {
          x = elementoLeyenda(x, y, CAMINO, "Camino mas corto");
          elementoLeyenda(x, y, hayRuta ? ENCONTRADO : ERROR_COLOR, "Destino");

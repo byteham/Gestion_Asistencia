@@ -26,8 +26,9 @@ const int ANIO_MAXIMO = 2100;          // mayor anio aceptado en una fecha
 const int MAX_NOMBRE = 40;             // largo maximo de nombres y apellidos
 const int MAX_MATERIA = 50;            // largo maximo del nombre de una materia
 const int TAMANIO_HASH = 31;           // cubetas de la tabla hash de asistencia (numero primo)
+const int MAX_DIAS_AUSENCIAS = 366;    // maximo de dias que se recorren al buscar ausencias o la proxima clase
 const int INFINITO = 1000000;          // Dijkstra: distancia de un vertice aun no alcanzado
-const char* const VERTICE_ORIGEN = "DCCO";   // las rutas se calculan desde el DCCO
+const char* const VERTICE_ORIGEN = "DCCO";   // origen por defecto si no se indica otro
 
 // La franja n es valida si esta entre 1 y 7.
 inline bool franjaValida(int n) { return n >= 1 && n <= FRANJAS; }
@@ -72,6 +73,7 @@ std::string motivoFechaInvalida(const std::string& fecha);    // formato dd/mm/a
 bool validarFecha(const std::string& fecha);
 int horaAMinutos(const std::string& hora);           // "07:10" -> 430 (la hora ya debe ser valida)
 int diaDeLaSemana(const std::string& fecha);         // 0 = domingo ... 6 = sabado (fecha ya valida)
+std::string fechaSiguiente(const std::string& fecha); // "31/12/2026" -> "01/01/2027" (fecha ya valida)
 int fechaAEntero(const std::string& fecha);          // "05/11/2026" -> 20261105 (para comparar fechas)
 
 // --- Colores ANSI de la consola ---
@@ -99,14 +101,14 @@ void ahora(std::string& fecha, int& minutos, int& diaSemana);
 
 // --- Teclado: todas repiten la pregunta mostrando el error hasta recibir un dato valido ---
 std::string leerTexto(const char* mensaje);
-int leerOpcion(const char* mensaje, int minimo, int maximo);
+int leerOpcion(const char* mensaje, int minimo, int maximo);   // numero entre minimo y maximo
 std::string leerCedula(const char* mensaje);
 std::string leerNrc(const char* mensaje);
 std::string leerTextoLetras(const char* mensaje, const std::string& campo, int maximo, const std::string& ejemplo);
 int leerHora(const char* mensaje);                                   // devuelve minutos desde la medianoche
 std::string leerFecha(const char* mensaje, int& diaSemana);
 bool leerConfirmacion(const char* mensaje);                          // s/n
-void pausar();
+void pausar();   // espera ENTER
 
 }  // namespace Utilidades
 

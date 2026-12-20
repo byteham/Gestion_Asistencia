@@ -19,16 +19,20 @@
 // porque ambos definen Rectangle, CloseWindow y DrawText.)
 namespace Graficos {
 
-// Dibuja el arbol: circulos con la cedula (y el apellido debajo), lineas a los
+// Dibuja el arbol: circulos con la cedula (y el nombre completo debajo), lineas a los
 // hijos, x segun el orden inorden e y segun el nivel. Si cedulaBuscada no esta
 // vacia, resalta el camino que recorre la busqueda desde la raiz.
-void mostrarArbol(const NodoArbol* raiz, const std::string& cedulaBuscada);
+// "cantidad" y "altura" las calcula Sistema.
+void mostrarArbol(const NodoArbol* raiz, int cantidad, int altura, const std::string& cedulaBuscada);
 
 // Dibuja el grafo del campus: vertices en sus coordenadas y aristas con su peso
 // en minutos. Usa las distancias y punteros "anterior" del ultimo Dijkstra (quien
 // llama debe ejecutar antes Sistema::dijkstra). Si destino no esta vacio, resalta
-// el camino mas corto hasta el y muestra la distancia total.
-void mostrarGrafo(const Vertice* vertices, const std::string& destino);
+// el camino mas corto hasta el y muestra la distancia total. "origen" es el lugar
+// desde el que se calculo ese Dijkstra.
+// "ruta" es el texto de Sistema::caminoA(destino).
+void mostrarGrafo(const Vertice* vertices, const std::string& origen, const std::string& destino,
+                  const std::string& ruta);
 
 }  // namespace Graficos
 
