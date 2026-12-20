@@ -647,6 +647,98 @@ void pruebasControlesFecha() {
       verificar(!s.registrarIngreso(CARLOS, 1, 425, "02/11/2026"), "ingreso en Dia de Difuntos rechazado");
       verificar(contiene(s.getMensaje(), "Dia de Difuntos"), "mensaje con el nombre del feriado");
    }
+   // Feriado asignado por la universidad (el archivo no termina en salto de linea a proposito).
+   escribirArchivo(FERIADOS, "25/12|Navidad");
+   {
+      Sistema s(ARCHIVO, FERIADOS);
+      s.cargarFeriados();
+      verificar(s.agregarFeriado(lunes, "Aniversario"), "asignar feriado de la universidad");
+      verificar(!s.validarDiaLaborable(lunes, 1), "ese dia ya no es laborable");
+      verificar(!s.agregarFeriado(lunes, "Otro"), "fecha que ya es feriado rechazada");
+      verificar(!s.agregarFeriado("14/11/2026", "Sabado"), "fin de semana rechazado");
+      verificar(!s.agregarFeriado("31/02/2026", "Prueba"), "fecha invalida rechazada");
+      verificar(!s.agregarFeriado("10/11/2026", ""), "motivo vacio rechazado");
+   }
+   {
+      Sistema s(ARCHIVO, FERIADOS);
+      std::string nombre;
+      verificarIgual(2, s.cargarFeriados(), "el feriado asignado se conserva en el archivo");
+      verificar(s.esFeriado(lunes, nombre), "sigue siendo feriado al volver a cargar");
+      verificar(contiene(nombre, "decreto de la universidad"), "el nombre aclara que lo decreto la universidad");
+   }
+   // --- Ausencias automaticas ---
+   std::remove(FERIADOS.c_str());
+   {
+      Sistema s(ARCHIVO, FERIADOS);
+      s.cargarFeriados();
+      s.registrarDocente(CARLOS, "Carlos", "Mendoza");
+      s.crearCurso("14872", "Estructura de Datos");
+      s.asignarDocente("14872", CARLOS);
+      s.agregarHorario("14872", 1, 1);
+      s.agregarHorario("14872", 1, 2);
+      verificarIgual(0, s.revisarAusencias(lunes, 400), "la primera revision solo marca el inicio");
+      verificarIgual(0, s.revisarAusencias(lunes, 539), "08:59: la clase aun no termina");
+      verificarIgual(1, s.revisarAusencias(lunes, 540), "09:00: la clase termino sin ingreso");
+      verificarIgual(0, s.revisarAusencias(lunes, 541), "la ausencia no se repite");
+      verificar(!s.registrarIngreso(CARLOS, 1, 480, lunes), "marcado AUSENTE no puede registrar ingreso");
+      verificar(s.registrarIngreso(CARLOS, 1, 545, lunes), "ingreso en la segunda clase");
+      verificarIgual(0, s.revisarAusencias(lunes, 1300), "la clase con ingreso no es ausencia");
+      verificarIgual(2, s.revisarAusencias("17/11/2026", 600), "una semana despues: 2 ausencias mas");
+      verificar(s.consultarAsistencia(CARLOS), "consulta con ausencias");
+      verificarIgual(3, s.getConsultaAusencias(), "3 ausencias en el resumen");
+      verificarIgual(25, static_cast<int>(s.getPorcentajePuntualidad()), "1 puntual de 4 clases");
+      verificarIgual(0, s.registrarAusencias("02/11/2026", 0, "02/11/2026", 1300), "en feriado no hay ausencias");
+      verificarIgual(0, s.registrarAusencias("14/11/2026", 0, "15/11/2026", 1300), "en fin de semana tampoco");
+      verificar(s.guardar(), "guardar con ausencias");
+   }
+   {
+      Sistema s(ARCHIVO, FERIADOS);
+      verificarIgual(0, s.cargar(), "las ausencias se cargan sin errores");
+      verificarIgual("17/11/2026", s.getUltimaRevision(), "se conserva la ultima revision");
+   }
+   verificarIgual("01/01/2027", fechaSiguiente("31/12/2026"), "dia siguiente: cambio de anio");
+   verificarIgual("29/02/2028", fechaSiguiente("28/02/2028"), "dia siguiente: anio bisiesto");
+   std::remove(ARCHIVO.c_str());
+   // --- Feriado declarado con un docente en clase: puede salir, pero nadie mas ingresa ---
+   std::remove(FERIADOS.c_str());
+   {
+      Sistema s(ARCHIVO, FERIADOS);
+      s.cargarFeriados();
+      cargarBase(s);
+      verificar(s.registrarIngreso(CARLOS, 1, 425, lunes), "ingreso antes de declarar el feriado");
+      verificar(s.agregarFeriado(lunes, "Emergencia"), "el dia se declara feriado");
+      verificar(s.registrarSalida(CARLOS, 1, 540, lunes), "quien ya estaba en clase registra su salida");
+      verificar(!s.registrarIngreso(CARLOS, 1, 541, lunes), "despues ya nadie puede ingresar");
+      verificar(!s.registrarSalida(CARLOS, 1, 541, lunes), "sin clase activa la salida se rechaza");
+      verificar(contiene(s.getMensaje(), "es feriado"), "el motivo es el feriado");
+   }
+   // --- Simulacion: los cambios son temporales y los datos reales se recuperan ---
+   std::remove(FERIADOS.c_str());
+   {
+      Sistema s(ARCHIVO, FERIADOS);
+      s.cargarFeriados();
+      cargarBase(s);
+      verificar(s.iniciarSimulacion(), "iniciar la simulacion guarda los datos reales");
+      s.registrarIngreso(CARLOS, 1, 425, lunes);
+      s.registrarAusencias(lunes, 0, lunes, 1300);
+      s.agregarFeriado("10/11/2026", "Prueba");
+      verificar(!s.getRegistros().estaVacia(), "durante la simulacion hay registros en memoria");
+      verificar(s.guardar(), "guardar en simulacion no da error");
+      {
+         Sistema otro(ARCHIVO, FERIADOS);
+         otro.cargar();
+         verificar(otro.getRegistros().estaVacia(), "el archivo no tiene los registros simulados");
+         verificarIgual(14, otro.cargarFeriados(), "feriados.txt no tiene el feriado simulado");
+      }
+      verificar(s.formatear(), "formatear en simulacion solo vacia la memoria");
+      verificar(s.terminarSimulacion(), "volver a la hora real");
+      verificar(!s.isSimulando(), "la simulacion termino");
+      verificar(s.obtenerDocente(CARLOS) != nullptr, "se recuperaron los docentes reales");
+      verificar(s.getRegistros().estaVacia(), "los registros simulados se descartaron");
+      std::string nombre;
+      verificar(!s.esFeriado("10/11/2026", nombre), "el feriado simulado se descarto");
+   }
+   std::remove(ARCHIVO.c_str());
    // Archivo de feriados con lineas danadas: se ignoran y se avisa.
    escribirArchivo(FERIADOS, "# comentario\n25/12|Navidad\n31/02|No existe\n01/01\n15/08/2026|Prueba\n");
    {
@@ -797,12 +889,6 @@ void pruebasArbol() {
    for (int i = 3; i <= 7; ++i)
       if (i != 4) verificar(s.obtenerDocente(cedulaNumero(i)) != nullptr, "sigue encontrandose " + cedulaNumero(i));
 
-   // --- Modificar: el docente cambia, el arbol sigue encontrandolo ---
-   verificar(s.modificarDocente(cedulaNumero(5), "Maria", "Lopez"), "modificar docente");
-   verificarIgual("Maria Lopez", s.obtenerDocente(cedulaNumero(5))->nombreCompleto(), "el arbol ve el nombre nuevo");
-   verificar(!s.modificarDocente(cedulaNumero(4), "Maria", "Lopez"), "modificar docente inexistente falla");
-   verificar(!s.modificarDocente(cedulaNumero(5), "Mar1a", "Lopez"), "modificar con nombre invalido falla");
-
    // --- Muchos docentes: la altura se mantiene pequenia ---
    Sistema grande(ARCHIVO);
    for (int i = 1; i <= 100; ++i) grande.registrarDocente(cedulaNumero(i * 37 % 101), "Docente", "Prueba");
@@ -890,16 +976,7 @@ void pruebasHash() {
       verificar(soloCarlos, "el resultado solo tiene registros de Carlos");
       verificarIgual(4, contados, "la cadena del resultado tiene 4 nodos");
 
-      // --- Rango de fechas con el mismo hash ---
-      verificar(s.consultarAsistencia(CARLOS, "16/11/2026", "23/11/2026"), "consultar un rango");
-      verificarIgual(2, s.getConsultaTotal(), "2 clases entre el 16/11 y el 23/11");
-      verificarIgual(1, s.getConsultaAtrasos(), "en el rango hay 1 atraso");
-      verificar(s.consultarAsistencia(CARLOS, "01/12/2026", "31/12/2026"), "rango sin clases es valido");
-      verificarIgual(0, s.getConsultaTotal(), "rango sin clases: 0");
-      verificar(contiene(s.getMensaje(), "no tiene registros"), "mensaje de sin registros");
-      verificar(!s.consultarAsistencia(CARLOS, "30/11/2026", "01/11/2026"), "rango invertido rechazado");
-      verificar(contiene(s.getMensaje(), "posterior"), "mensaje de rango invertido");
-      verificar(!s.consultarAsistencia(CARLOS, "31/02/2026", "01/03/2026"), "fecha inexistente rechazada");
+      // --- Consultas que fallan ---
       verificar(!s.consultarAsistencia("123"), "cedula invalida rechazada");
       verificar(!s.consultarAsistencia(ETHAM), "docente inexistente rechazado");
       verificarIgual(0, s.getConsultaTotal(), "una consulta fallida deja el resultado vacio");
@@ -977,7 +1054,7 @@ void pruebasHash() {
 }
 
 // =====================================================================
-// 8e. Grafo del campus y Dijkstra desde el DCCO
+// 8e. Grafo del campus y Dijkstra desde cualquier lugar
 // =====================================================================
 void pruebasGrafo() {
    seccion("Grafo del campus y Dijkstra");
@@ -1000,7 +1077,6 @@ void pruebasGrafo() {
    {
       Sistema s(ARCHIVO, FERIADOS, CAMPUS);
       verificarIgual(5, s.cargarCampus(), "5 vertices cargados");
-      verificarIgual(4, s.contarAristas(), "4 caminos (no dirigidos)");
       verificarIgual("", s.caminoA("Z"), "sin Dijkstra no hay camino calculado");
       verificar(s.dijkstra("DCCO"), "Dijkstra desde el DCCO");
       verificarIgual(4, s.buscarVertice("Z")->getDistancia(), "distancia minima a Z = 4");
@@ -1038,7 +1114,6 @@ void pruebasGrafo() {
    {
       Sistema s(ARCHIVO, FERIADOS, CAMPUS);
       verificarIgual(2, s.cargarCampus(), "solo 2 vertices validos");
-      verificarIgual(1, s.contarAristas(), "solo 1 camino valido");
       verificarIgual(5, static_cast<int>(s.getAvisos().obtenerTamanio()), "las lineas danadas generan avisos");
    }
 
@@ -1046,13 +1121,12 @@ void pruebasGrafo() {
    std::remove(CAMPUS.c_str());
    {
       Sistema s(ARCHIVO, FERIADOS, CAMPUS);
-      verificarIgual(10, s.cargarCampus(), "campus por defecto con 10 lugares");
-      verificarIgual(16, s.contarAristas(), "campus por defecto con 16 caminos");
+      verificarIgual(9, s.cargarCampus(), "campus por defecto con 9 lugares");
       verificar(s.buscarVertice("Entrada principal") != nullptr, "existe la Entrada principal");
       verificar(s.dijkstra(VERTICE_ORIGEN), "Dijkstra desde el DCCO en el campus");
       verificarIgual("DCCO -> Bloque B -> Bloque D: 7 min", s.caminoA("Bloque D"), "ruta al Bloque D");
       verificarIgual("DCCO -> Bloque A -> Entrada principal: 7 min", s.caminoA("Entrada principal"), "ruta a la entrada");
-      verificarIgual(7, s.buscarVertice("Laboratorios")->getDistancia(), "distancia a Laboratorios");
+      verificarIgual(3, s.buscarVertice("Bloque A")->getDistancia(), "distancia a Bloque A");
 
       // --- Bloque de cada NRC y ruta a la proxima clase ---
       cargarBase(s);
@@ -1066,6 +1140,12 @@ void pruebasGrafo() {
       verificar(s.rutaProximaClase(CARLOS, 1, 360, bloque), "lunes 06:00: ruta a la proxima clase");
       verificarIgual("Bloque D", bloque, "la proxima es el 14872 en el Bloque D");
       verificar(contiene(s.getMensaje(), "DCCO -> Bloque B -> Bloque D: 7 min"), "el mensaje trae la ruta");
+      // --- El docente puede partir de cualquier lugar, no solo del DCCO ---
+      verificar(s.rutaProximaClase(CARLOS, 1, 360, bloque, "Bloque H"), "ruta partiendo del Bloque H");
+      verificar(contiene(s.getMensaje(), "Ruta: Bloque H -> Bloque D: 6 min"), "desde el Bloque H va directo al D");
+      verificar(s.rutaProximaClase(CARLOS, 1, 360, bloque, "Bloque D"), "ya esta en el bloque de su clase");
+      verificar(contiene(s.getMensaje(), "Ya se encuentra"), "mensaje de que ya esta en el lugar");
+      verificar(!s.rutaProximaClase(CARLOS, 1, 360, bloque, "Bloque Z"), "origen inexistente rechazado");
       verificar(s.rutaProximaClase(CARLOS, 1, 480, bloque), "lunes 08:00 (la franja 1 ya empezo)");
       verificarIgual("Bloque B", bloque, "la proxima es el 16210 en el Bloque B");
       verificar(contiene(s.getMensaje(), "DCCO -> Bloque B: 4 min"), "ruta directa al Bloque B");
@@ -1081,15 +1161,20 @@ void pruebasGrafo() {
       verificar(!s.rutaProximaClase(ETHAM, 1, 360, bloque), "docente sin clases");
       verificar(contiene(s.getMensaje(), "No tiene clases asignadas"), "mensaje de docente sin clases");
 
-      // --- Modificar NRC ---
-      verificar(s.modificarCurso("15033", "Programacion Web", "Laboratorios"), "modificar materia y bloque");
-      verificarIgual("Programacion Web", s.obtenerCurso("15033")->getMateria(), "materia modificada");
-      verificarIgual("Laboratorios", s.obtenerCurso("15033")->getBloque(), "bloque modificado");
+      // --- Feriados: la proxima clase no puede caer en uno ---
+      s.cargarFeriados();
+      verificar(s.agregarFeriado("09/11/2026", "Aniversario"), "lunes 09/11/2026 declarado feriado");
+      verificar(s.rutaProximaClase(CARLOS, 0, 600, bloque, "DCCO", "08/11/2026"), "domingo: ruta con fecha");
+      verificar(!contiene(s.getMensaje(), "09/11/2026"), "la proxima clase no es el dia feriado");
+      verificar(s.rutaProximaClase(CARLOS, 0, 600, bloque, "DCCO", "15/11/2026"), "domingo siguiente");
+      verificar(contiene(s.getMensaje(), "Lunes 16/11/2026 07:00"), "la proxima clase es el lunes 16");
+
+      // --- Asignar y quitar el bloque de un NRC ---
+      verificar(s.asignarBloque("15033", "Bloque A"), "asignar Bloque A al 15033");
       verificar(s.rutaProximaClase(ANA, 1, 360, bloque), "ahora Ana si tiene ruta");
-      verificar(!s.modificarCurso("15033", "Web 2", "Laboratorios"), "materia invalida rechazada");
       verificar(s.asignarBloque("15033", ""), "quitar el bloque");
       verificar(!s.obtenerCurso("15033")->tieneBloque(), "el NRC quedo sin bloque");
-      s.asignarBloque("15033", "Laboratorios");
+      s.asignarBloque("15033", "Bloque A");
 
       // --- El bloque se guarda y se carga ---
       s.guardar();
@@ -1098,7 +1183,7 @@ void pruebasGrafo() {
       Sistema s(ARCHIVO, FERIADOS, CAMPUS);
       verificarIgual(0, s.cargar(), "archivo con bloques cargado sin errores");
       verificarIgual("Bloque D", s.obtenerCurso("14872")->getBloque(), "se cargo el bloque del 14872");
-      verificarIgual("Laboratorios", s.obtenerCurso("15033")->getBloque(), "se cargo el bloque del 15033");
+      verificarIgual("Bloque A", s.obtenerCurso("15033")->getBloque(), "se cargo el bloque del 15033");
    }
    std::remove(CAMPUS.c_str());
    std::remove(ARCHIVO.c_str());
@@ -1199,9 +1284,9 @@ void pruebasSistemaEliminar() {
    // --- Contadores (lo que muestra el menu antes de confirmar) ---
    verificarIgual(2, s.contarCursosDeDocente(CARLOS), "Carlos tiene 2 cursos");
    verificarIgual(1, s.contarCursosDeDocente(ANA), "Ana tiene 1 curso");
-   verificarIgual(1, s.contarRegistrosDeDocente(CARLOS), "Carlos tiene 1 registro");
-   verificarIgual(1, s.contarRegistrosDeCurso("15033"), "15033 tiene 1 registro");
-   verificarIgual(0, s.contarRegistrosDeCurso("16210"), "16210 no tiene registros");
+   verificarIgual(1, s.contarRegistros(CARLOS, ""), "Carlos tiene 1 registro");
+   verificarIgual(1, s.contarRegistros("", "15033"), "15033 tiene 1 registro");
+   verificarIgual(0, s.contarRegistros("", "16210"), "16210 no tiene registros");
 
    // --- Eliminar docente ---
    verificar(s.eliminarDocente(CARLOS), "eliminar a Carlos");
@@ -1212,7 +1297,7 @@ void pruebasSistemaEliminar() {
    verificar(!s.obtenerCurso("14872")->tieneDocente(), "14872 quedo sin docente");
    verificar(!s.obtenerCurso("16210")->tieneDocente(), "16210 quedo sin docente");
    verificar(s.obtenerCurso("14872")->tieneHorario(1, 1), "14872 conserva sus horarios");
-   verificarIgual(0, s.contarRegistrosDeDocente(CARLOS), "los registros de Carlos se borraron");
+   verificarIgual(0, s.contarRegistros(CARLOS, ""), "los registros de Carlos se borraron");
    verificarIgual(1, static_cast<int>(s.getRegistros().obtenerTamanio()), "el registro de Ana sigue");
    verificar(s.obtenerCurso("15033")->tieneDocente(), "Ana conserva su curso");
    verificar(!s.eliminarDocente(CARLOS), "eliminar otra vez falla");
