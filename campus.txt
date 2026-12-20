@@ -4,10 +4,9 @@ N|Bloque A|0.30|0.68
 N|Bloque B|0.70|0.35
 N|Bloque C|0.30|0.30
 N|Bloque D|0.88|0.15
-N|Bloque E|0.55|0.12
+N|Bloque G|0.80|0.88
 N|Bloque H|0.88|0.62
 N|Biblioteca|0.55|0.85
-N|Laboratorios|0.10|0.45
 N|Entrada principal|0.12|0.88
 A|DCCO|Bloque A|3
 A|DCCO|Bloque B|4
@@ -15,13 +14,9 @@ A|DCCO|Bloque C|4
 A|DCCO|Biblioteca|3
 A|DCCO|Bloque H|5
 A|Bloque B|Bloque D|3
-A|Bloque B|Bloque E|3
-A|Bloque C|Bloque E|4
-A|Bloque C|Laboratorios|3
-A|Bloque A|Laboratorios|4
 A|Bloque H|Bloque D|6
 A|Biblioteca|Bloque H|5
-A|Bloque E|Bloque D|4
+A|Biblioteca|Bloque G|3
+A|Bloque G|Bloque H|3
 A|Entrada principal|Bloque A|4
 A|Entrada principal|Biblioteca|6
-A|Entrada principal|Laboratorios|5
