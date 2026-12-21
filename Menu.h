@@ -90,8 +90,7 @@ private:
    void eliminarCurso();                                                 // muestra las consecuencias y pide confirmacion
    void listarCursos() const;                                            // imprimir
    std::string pedirBloque();                                            // bloque donde se dicta un NRC (A, B, C, D, G o H)
-   std::string pedirLugar(const char* titulo, const char* ninguno);      // "" = ninguno; con nullptr es obligatorio
-   std::string pedirOrigen();                                            // lugar donde esta el docente (punto de partida de Dijkstra)
+   std::string pedirLugar(const char* titulo, const char* ninguno);      // "" = ninguno (opcion 0)
 };
 
 #endif

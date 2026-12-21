@@ -30,7 +30,7 @@ Además, el sistema:
 
 - busca docentes en un **árbol binario de búsqueda balanceado (AVL)**,
 - consulta la asistencia de cada docente con una **tabla hash**,
-- calcula la **ruta más corta** desde el lugar donde está el docente hasta el bloque de la próxima clase con **Dijkstra** sobre un **grafo** del campus,
+- calcula la **ruta más corta** desde el DCCO hasta el bloque de la próxima clase con **Dijkstra** sobre un **grafo** del campus,
 - y dibuja el árbol y el grafo en una **ventana gráfica con raylib**.
 
 Toda la información se guarda en archivos de texto y en memoria se usa **solo memoria dinámica (`new`/`delete`) y punteros**, sin arreglos estáticos ni contenedores de la STL.
@@ -42,7 +42,7 @@ Toda la información se guarda en archivos de texto y en memoria se usa **solo m
 ### 👨‍🏫 Docente
 - **Registrar ingreso** con la cédula: el sistema ubica el NRC según el día y la hora actuales.
 - **Registrar salida** con tolerancia: desde 10 minutos antes hasta 10 minutos después del fin de la franja.
-- **Ruta a mi próxima clase**: pregunta dónde está el docente y calcula la ruta desde ahí, por ejemplo `DCCO -> Bloque B -> Bloque D: 7 min`.
+- **Ruta a mi próxima clase**: ruta más corta desde el DCCO, por ejemplo `DCCO -> Bloque B -> Bloque D: 7 min`.
 - Estado automático: `PUNTUAL` (hasta 10 min después del inicio), `ATRASO`, `AUSENTE` (la clase terminó sin ingreso; no cuenta fines de semana ni feriados) o `SIN SALIDA`.
 
 ### 🔎 Búsqueda y consultas

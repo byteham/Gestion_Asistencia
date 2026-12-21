@@ -507,16 +507,15 @@ void Menu::mostrarConsulta() const {
 // Purpose:    Implementation of Menu::rutaProximaClase()
 // Return:     void
 ////////////////////////////////////////////////////////////////////////
-// Pide la cedula y el lugar donde esta el docente, busca su proxima clase (sin contar
-// feriados) y muestra la ruta mas corta desde ahi hasta el bloque: "DCCO -> Bloque B: 4 min".
+// Pide la cedula, busca la proxima clase del docente (sin contar feriados) y muestra la
+// ruta mas corta desde el DCCO hasta el bloque: "DCCO -> Bloque B: 4 min".
 void Menu::rutaProximaClase() {
    dibujarMarco("RUTA A MI PROXIMA CLASE");
    actualizarReloj();
    std::string cedula;
    if (pedirDocente("  Ingrese su cedula: ", cedula) == nullptr) return;
-   const std::string origen = pedirOrigen();
    std::string bloque;
-   const bool exito = sistema.rutaProximaClase(cedula, dia, minutos, bloque, origen, fecha);
+   const bool exito = sistema.rutaProximaClase(cedula, dia, minutos, bloque, VERTICE_ORIGEN, fecha);
    if (exito) mostrarExito(sistema.getMensaje());
    else mostrarError(sistema.getMensaje());
    if (exito) ultimoDestino = bloque;
@@ -545,18 +544,18 @@ void Menu::verArbolGrafico() {
 // Purpose:    Implementation of Menu::verGrafoGrafico()
 // Return:     void
 ////////////////////////////////////////////////////////////////////////
-// Calcula Dijkstra desde el lugar elegido y abre la ventana de raylib con el grafo. Pide el
+// Calcula Dijkstra desde el DCCO y abre la ventana de raylib con el grafo. Pide el
 // lugar cuyo camino mas corto se resalta (0 = solo distancias).
 void Menu::verGrafoGrafico() {
    dibujarMarco("VER GRAFO / RUTA GRAFICA");
-   const std::string origen = pedirOrigen();
+   const std::string origen = VERTICE_ORIGEN;                // siempre se parte del DCCO
    if (!sistema.dijkstra(origen)) {
       mostrarError(sistema.getMensaje());
       pausar();
       return;
    }
    if (!ultimoDestino.empty()) cout << "  Ultimo destino calculado: " << ultimoDestino << "\n";
-   const std::string destino = pedirLugar("Lugar de destino a resaltar", "Ninguno: solo distancias");
+   const std::string destino = pedirLugar("Lugar a resaltar (ruta desde el DCCO)", "Ninguno: solo distancias");
    const std::string ruta = sistema.caminoA(destino);       // "" si no hay destino o no hay camino
    if (!destino.empty()) {
       ultimoDestino = destino;
@@ -715,30 +714,20 @@ std::string Menu::pedirBloque() {
 // Return:     std::string
 ////////////////////////////////////////////////////////////////////////
 // Muestra los lugares del campus numerados y pide uno. La opcion 0 ("ninguno") devuelve "".
-// Si "ninguno" es nullptr no hay opcion 0: es obligatorio elegir un lugar.
 std::string Menu::pedirLugar(const char* titulo, const char* ninguno) {
    if (sistema.getVertices() == nullptr) {
       cout << "  (No hay mapa del campus cargado.)\n";
       return "";
    }
-   cout << "\n  " << titulo << ":\n";
-   if (ninguno != nullptr) cout << "  [0] " << ninguno << "\n";
+   cout << "\n  " << titulo << ":\n  [0] " << ninguno << "\n";
    int cantidad = 0;
    for (const Vertice* v = sistema.getVertices(); v != nullptr; v = v->getSiguiente())
       cout << "  [" << ++cantidad << "] " << v->getNombre() << "\n";
-   const int opcion = leerOpcion("  Opcion: ", ninguno != nullptr ? 0 : 1, cantidad);
+   const int opcion = leerOpcion("  Opcion: ", 0, cantidad);
    const Vertice* v = sistema.getVertices();
    for (int i = 1; v != nullptr && i < opcion; ++i) v = v->getSiguiente();
    return (opcion == 0 || v == nullptr) ? "" : v->getNombre();
 }
-
-////////////////////////////////////////////////////////////////////////
-// Name:       Menu::pedirOrigen()
-// Purpose:    Implementation of Menu::pedirOrigen()
-// Return:     std::string
-////////////////////////////////////////////////////////////////////////
-// Pregunta en que lugar del campus esta el docente: de ahi parte Dijkstra.
-std::string Menu::pedirOrigen() { return pedirLugar("En que lugar del campus se encuentra ahora", nullptr); }
 
 ////////////////////////////////////////////////////////////////////////
 // Name:       Menu::pedirCurso(mensaje, nrc)

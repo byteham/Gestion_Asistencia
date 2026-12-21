@@ -50,7 +50,6 @@ classDiagram
         -void mostrarAviso(string texto) (nuevo)
         -string estadoDelDia(color&) (nuevo)
         -string pedirBloque() (nuevo)
-        -string pedirOrigen() (nuevo)
         -Docente* pedirDocente(string mensaje, string& cedula) (nuevo)
         -string pedirLugar(string titulo, string ninguno) (nuevo)
         -void buscarDocenteArbol() (nuevo)
